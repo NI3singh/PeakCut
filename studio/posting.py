@@ -52,16 +52,11 @@ def _mirror(p):
         jobs.save(job)
 
 
-def _next_slot(account_id, gap_min, cap):
-    """Earliest time that respects the gap between posts and the daily cap for this account."""
+def _next_slot(account_id, gap_min):
+    """Earliest time that respects the gap between posts for this account."""
     mine = [p for p in _mine() if p["account"] == account_id and p["status"] in OPEN + ("posted",)]
     # no gap: as soon as it's made, whatever else is queued; with a gap: that long after the account's last post
     t = time.time() if not gap_min else max(time.time(), max((p.get("posted_at") or p["due_at"] for p in mine), default=0) + gap_min * 60)
-    for _ in range(30):
-        if sum(1 for p in mine if _day(p.get("posted_at") or p["due_at"]) == _day(t)) < cap:
-            break
-        lt = time.localtime(t + 86400)
-        t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 9, 0, 0, 0, 0, -1))  # 9:00 next day
     return t
 
 
@@ -81,27 +76,12 @@ def _when(at) -> float:
     return max(t, time.time())
 
 
-def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, cap=None) -> list:
+def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None) -> list:
     c = creators.get(job["creator"]) or creators.DEFAULTS
     gap_min = c["post_gap_min"] if gap_min is None else gap_min    # a campaign's auto-post brings its own spacing
-    cap = c["daily_cap"] if cap is None else cap
     at = None if now or at is None else _when(at)
     made = []
     with _lock:
-        if day is not None and at is not None:  # added from a day on the calendar: that day's limit counts
-            d0 = float(day)   # the limit is per platform: three a day means three on YouTube, three on Instagram, three on TikTok
-            dcap = int(accounts.settings().get("day_limit", 3))
-            want = {}
-            for aid in account_ids:
-                a = accounts.get(aid)
-                if a:
-                    want[a["platform"]] = want.get(a["platform"], 0) + 1
-            for plat, n in want.items():
-                used = sum(1 for p in _mine() if p["status"] in OPEN + ("posted",) and p.get("platform") == plat
-                           and d0 <= (p.get("posted_at") or p["due_at"]) < d0 + 86400)
-                if used + n > dcap:
-                    name = {"youtube": "YouTube", "instagram": "Instagram", "tiktok": "TikTok"}.get(plat, plat)
-                    raise ValueError(f"{name} already has {used} of {dcap} posts on this day. Pick another day for {name}.")
         for aid in account_ids:
             acc = accounts.get(aid)
             if not acc:
@@ -109,7 +89,7 @@ def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, 
             if any(p["job"] == job["id"] and p["clip"] == clip["id"] and p["account"] == aid
                    and p["status"] in OPEN + ("posted",) for p in _mine()):
                 continue  # never post the same clip to the same account twice
-            due = time.time() if now else at if at is not None else _next_slot(aid, gap_min, cap)
+            due = time.time() if now else at if at is not None else _next_slot(aid, gap_min)
             p = {"id": secrets.token_hex(8), "user": ctx.uid(), "job": job["id"], "clip": clip["id"], "creator": job["creator"],
                  "account": aid, "account_name": acc["name"], "platform": acc["platform"], "status": "scheduled",
                  "due_at": due, "created": time.time(), "title": clip.get("title") or clip.get("hook") or "Clip",
@@ -132,7 +112,7 @@ def on_clip_ready(job, clip):
         if clip.get("score", 0) < ap["min_score"]:
             return  # includes hand-made clips (score 0): those wait for you to press Post
         mine = {a["id"] for a in accounts.list_accounts()}
-        made = enqueue(job, clip, [a for a in ap["accounts"] if a in mine], gap_min=ap["gap_min"], cap=ap["cap"])
+        made = enqueue(job, clip, [a for a in ap["accounts"] if a in mine], gap_min=ap["gap_min"])
         if made and job.get("creator"):
             creators.log(job["creator"], f"{e['name']}: queued for {len(made)} account(s): {clip.get('title') or clip.get('hook')}")
         return
@@ -396,7 +376,7 @@ def retry(pid):
 
 
 def move(pid, at):
-    """Give a waiting post a new time, picked on the schedule. The gap and daily cap do not apply: the time was chosen."""
+    """Give a waiting post a new time, picked on the schedule. The usual gap does not apply: the time was chosen."""
     t = _when(at)
     with _lock:
         p = next((p for p in _mine() if p["id"] == pid), None)
@@ -459,7 +439,7 @@ def schedule(start, end) -> dict:
     rows.sort(key=lambda r: r["at"])
     return {"posts": rows, "paused": accounts.settings()["paused"],
             "accounts": [{"id": a["id"], "platform": a["platform"], "name": a["name"]} for a in accounts.list_accounts()],
-            "waiting": waiting(), "day_limit": int(accounts.settings().get("day_limit", 3))}
+            "waiting": waiting()}
 
 
 def overview() -> dict:

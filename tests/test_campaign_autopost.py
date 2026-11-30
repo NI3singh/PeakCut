@@ -1,5 +1,5 @@
 """A campaign's own auto-post: its clips post themselves to the accounts it names, only from the score it asks for,
-the first as soon as it's made and the rest spaced by its gap, at most so many a day. It works for a plain upload
+the first as soon as it's made and the rest spaced by its gap, with no daily cap. It works for a plain upload
 with no streamer and for a streamer's video alike, and nothing is posted (the queue is only filled)."""
 import os, sys, tempfile, time
 os.environ["PEAKCUT_DATA"] = tempfile.mkdtemp(prefix="pc-ap-"); os.environ["DATABASE_URL"] = ""
@@ -27,9 +27,10 @@ u, _ = auth._create("ap@example.com", "AP", password_hash="x")
 with ctx.as_user(u.id):
     accounts._put({"id": "acc_ig", "platform": "instagram", "name": "@brandclips", "added": time.time()})
     e, _ = creators.lib_add({"name": "Brand deal"})
-    creators.lib_edit(e["key"], {"ready": True, "autopost": {"on": True, "accounts": ["acc_ig"], "min_score": 80, "gap_min": 300, "cap": 6}})
+    creators.lib_edit(e["key"], {"ready": True, "autopost": {"on": True, "accounts": ["acc_ig"], "min_score": 80, "gap_min": 300, "cap": 3}})
     e = creators.campaign(None, e["key"])
-    check("a campaign keeps its auto-post settings, tidied", (e["autopost"]["on"], e["autopost"]["min_score"], e["autopost"]["gap_min"], e["autopost"]["cap"]) == (True, 80, 300, 6))
+    check("a campaign keeps its auto-post settings, tidied", (e["autopost"]["on"], e["autopost"]["min_score"], e["autopost"]["gap_min"]) == (True, 80, 300))
+    check("an old campaign's daily cap is no longer used", "cap" not in e["autopost"])
 
     j = video(e["key"])
     check("an upload with no streamer still belongs to the campaign", j["campaign"] == e["key"])
@@ -49,12 +50,12 @@ with ctx.as_user(u.id):
 
     creators.lib_edit(e["key"], {"autopost": {"gap_min": 0}})
     st = creators.create({"name": "Streamer"})
-    j2 = video(e["key"], st["id"], scores=(90, 92))
+    j2 = video(e["key"], st["id"], scores=(90, 92, 91, 93, 94, 96, 97))
     t1 = time.time()
     for c in j2["clips"]:
         posting.on_clip_ready(j2, c)
     q2 = [p for p in posting._mine() if p["job"] == j2["id"]]
-    check("with no gap, each clip goes out as soon as it's made (a recording's clips too)", len(q2) == 2 and all(p["due_at"] - t1 < 5 for p in q2))
+    check("with no gap, seven clips go out as soon as they're made, with no daily cap", len(q2) == 7 and all(p["due_at"] - t1 < 5 for p in q2))
 
     creators.lib_edit(e["key"], {"autopost": {"on": False}})
     j3 = video(e["key"])

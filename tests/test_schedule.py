@@ -22,7 +22,7 @@ with ctx.as_user(a.id):
     c = creators.create({"name": "Streamer"})
     j = jobs.create({"type": "file", "path": "", "name": "v.mp4"}, {}, enqueue=False, creator=c["id"])
     (Path(j["dir"]) / "clips").mkdir(parents=True, exist_ok=True)
-    for i in range(3):
+    for i in range(7):
         j["clips"].append({"id": f"clip0{i+1}", "status": "done", "file": f"clip0{i+1}.mp4", "cover": f"clip0{i+1}.jpg", "title": f"Clip {i+1}", "start": 0, "end": 10})
     j["status"] = "done"; jobs.save(j)
     for aid, plat in (("acc_yt", "youtube"), ("acc_ig", "instagram"), ("acc_tt", "tiktok")):
@@ -44,6 +44,7 @@ with ctx.as_user(a.id):
     check("...with creator name and clip cover", all(r["creator_name"] == "Streamer" and r["cover"].startswith(f"/media/{j['id']}/") for r in rows))
     check("...and never the owner's id", all("user" not in r for r in rows))
     check("the schedule lists the connected accounts", sorted(x["platform"] for x in s["accounts"]) == ["instagram", "tiktok", "youtube"])
+    check("the schedule has no daily posting limit", "day_limit" not in s)
     check("a week with nothing in it is empty", posting.schedule(time.time() + 30 * DAY, time.time() + 37 * DAY)["posts"] == [])
     check("more than two months at once is refused", refused(posting.schedule, time.time(), time.time() + 90 * DAY))
 
@@ -67,6 +68,10 @@ with ctx.as_user(a.id):
     check("a posted post is shown on the day it went out", abs(got["at"] - yt["posted_at"]) < 1)
     check("a posted post cannot be moved", refused(posting.move, yt["id"], time.time() + DAY))
     pid = later[0]["id"]
+    many = []
+    for clip in j["clips"][2:]:
+        many += posting.enqueue(j, clip, ["acc_yt"], at=at, day=at)
+    check("more than three posts can be scheduled on one day", len(many) == 5 and all(abs(p["due_at"] - at) < 1 for p in many))
 
 with ctx.as_user(b.id):
     check("someone else sees none of my posts", posting.schedule(time.time() - 30 * DAY, time.time() + 30 * DAY)["posts"] == [])

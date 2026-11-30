@@ -3309,31 +3309,30 @@ const cpgLook = e => { const d = S.cpg[e.key]; if (!d) return e;      // the cam
   if (d.autopost) out.autopost = {...(e.autopost || {}), ...d.autopost};
   if (typeof out.hashtags === "string") out.hashtags = out.hashtags.split(/[\s,]+/).map(t => t.replace(/^#/, "")).filter(Boolean);
   return out; };
-// Auto-post for one campaign: on or off, where to, which clips, how far apart, how many a day
+// Auto-post for one campaign: on or off, where to, which clips, how far apart
 const AP_GAPS = [[0, "As soon as made"], [60, "1 hour"], [180, "3 hours"], [300, "5 hours"], [720, "12 hours"], [1440, "1 day"]];
 function cpgAuto(e) {
-  const a = {on: false, accounts: [], min_score: 70, gap_min: 300, cap: 6, ...(e.autopost || {})}, k = esc(e.key), accs = S.accounts || [];
+  const a = {on: false, accounts: [], min_score: 70, gap_min: 300, ...(e.autopost || {})}, k = esc(e.key), accs = S.accounts || [];
   if (!accs.length) return `<div class="ce-empty">${ic("plug")}<span>Connect YouTube, Instagram or TikTok to post by itself.</span><button class="btn sm" data-act="go" data-v="settings" data-t="apps">Connect</button></div>`;
   const chip = (f, v, label, on) => `<button type="button" class="cpg-chip${on ? " on" : ""}" data-act="cpgap" data-key="${k}" data-f="${f}" data-v="${v}">${label}</button>`;
   const names = accs.filter(x => a.accounts.includes(x.id)).map(x => x.name);
   const gap = AP_GAPS.find(([v]) => v === a.gap_min)?.[1] || `${Math.round(a.gap_min / 60)} hours`;
   const sum = !a.on ? "Off. Post its clips yourself from the clip, or the Schedule."
     : !names.length ? "Pick at least one account below."
-    : a.gap_min === 0 ? `Each clip scoring ${a.min_score}+ goes to ${names.join(", ")} as soon as it's made, up to ${a.cap} a day.`
-    : `The first clip scoring ${a.min_score}+ goes to ${names.join(", ")} as soon as it's made, then one every ${gap.replace(/^1 /, "")}, up to ${a.cap} a day.`;
+    : a.gap_min === 0 ? `Each clip scoring ${a.min_score}+ goes to ${names.join(", ")} as soon as it's made.`
+    : `The first clip scoring ${a.min_score}+ goes to ${names.join(", ")} as soon as it's made, then one every ${gap.replace(/^1 /, "")}.`;
   return `<label class="cpg-sw"><input type="checkbox" data-apon data-key="${k}"${a.on ? " checked" : ""}><i></i><b>${a.on ? "On" : "Off"}</b></label>
     <p class="cpg-sum${a.on ? " on" : ""}">${esc(sum)}</p>
     <div class="cpg-ap${a.on ? "" : " off"}">
       <div class="cpg-row"><span>Post to</span><div class="cpg-chips">${accs.map(x => `<label class="sch-acc"><input type="checkbox" data-apacc="${esc(x.id)}" data-key="${k}"${a.accounts.includes(x.id) ? " checked" : ""}>${schPlat(x.platform)}<span>${esc(x.name)}</span></label>`).join("")}</div></div>
       <div class="cpg-row"><span>Score</span><div class="cpg-chips">${[0, 50, 60, 70, 80, 90].map(v => chip("min_score", v, v ? `${v}+` : "Any", a.min_score === v)).join("")}</div></div>
       <div class="cpg-row"><span>Space</span><div class="cpg-chips">${AP_GAPS.map(([v, l]) => chip("gap_min", v, l, a.gap_min === v)).join("")}</div></div>
-      <div class="cpg-row"><span>A day</span><div class="cpg-chips">${[1, 2, 3, 6, 10, 20].map(v => chip("cap", v, `${v}`, a.cap === v)).join("")}<small class="cpg-hint">per account</small></div></div>
       ${names.length && accs.some(x => a.accounts.includes(x.id) && x.platform === "youtube") ? `<p class="cpg-note">YouTube limits how many videos a channel can upload in a day, counting uploads from YouTube Studio too. New channels get fewer. Past that limit, posts wait and go out the next day on their own.</p>` : ""}
     </div>`;
 }
 function cpgApSet(key, patch) {
   const e = S.mc.list.find(x => x.key === key); if (!e) return;
-  const cur = {on: false, accounts: [], min_score: 70, gap_min: 300, cap: 6, ...(cpgLook(e).autopost || {})};
+  const cur = {on: false, accounts: [], min_score: 70, gap_min: 300, ...(cpgLook(e).autopost || {})};
   cpgDraft(key, {autopost: {...cur, ...patch}});
   drawCampView();
   const bar = $("#cpgbar"); if (bar) bar.hidden = false;
@@ -4320,7 +4319,6 @@ function drawCreatorForm() {
       <div class="fields"><label class="sw span"><input type="checkbox" data-k="autopost" ${c.autopost ? "checked" : ""}><span>Post new clips automatically<small>Clips that score high enough go out without you approving them.</small></span></label>
         <label class="f">Only auto-post clips scoring at least<input data-k="post_min_score" type="number" min="0" max="100" value="${c.post_min_score}"></label>
         <label class="f">Minutes between posts on one account<input data-k="post_gap_min" type="number" value="${c.post_gap_min}"></label>
-        <label class="f">Most posts per account per day<input data-k="daily_cap" type="number" value="${c.daily_cap}"></label>
         <label class="f span">Line added to every post (tag the streamer, a link, a disclosure)<input data-k="post_footer" value="${esc(c.post_footer || "")}" placeholder="Clipped from @streamer · #ad"></label>
         <label class="f">Who can see posts (YouTube, TikTok)<select data-k="privacy">${opts({public:"Public", unlisted:"Unlisted", private:"Private"}, c.privacy)}</select></label></div></div>
     <div class="card danger-card"><h2>Delete this streamer</h2><p class="help">Removes ${esc(c.name)}, their settings and every video and clip filed under them. This cannot be undone.</p>
@@ -4805,7 +4803,7 @@ function drawSchedule() {
   const f = (t, o) => new Date(t).toLocaleDateString([], o), [g0, n] = schGrid(s.start), we = schAdd(g0, 6);
   const range = s.mode === "month" ? f(s.start, {month: "long", year: "numeric"})
     : new Date(g0).getMonth() === new Date(we).getMonth() ? `${f(g0, {month: "long", day: "numeric"})} – ${f(we, {day: "numeric"})}` : `${f(g0, {month: "short", day: "numeric"})} – ${f(we, {month: "short", day: "numeric"})}`;
-  const lim = d.day_limit || 3, accs = d.accounts || [], posts = schShown(), cps = schCampaigns();
+  const accs = d.accounts || [], posts = schShown(), cps = schCampaigns();
   const sel = (k, label, items) => `<select data-sch="${k}" aria-label="${esc(label)}">${items.map(([v, l]) => `<option value="${esc(v)}"${s[k] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
   const tools = `<div class="sch-bar">
       <div class="sch-nav"><div class="seg sch-seg" role="group" aria-label="View"><button data-act="schmode" data-m="week" aria-pressed="${s.mode !== "month"}">Week</button><button data-act="schmode" data-m="month" aria-pressed="${s.mode === "month"}">Month</button></div>
@@ -4820,16 +4818,14 @@ function drawSchedule() {
     return put(box, `<div class="sch-wrap">${tools}<div class="empty"><img src="/brand/favicon.svg" alt=""><b>Connect an account to start scheduling</b>Connect YouTube, Instagram or TikTok, then plan your clips here.
       <button class="btn primary" style="margin-top:12px" data-act="go" data-v="settings" data-t="apps">${ic("plug")}Connect accounts</button></div></div>`);
   }
-  const today = schKey(Date.now()), by = {}, plats = [...new Set(accs.map(a => a.platform))], cnt = {};
+  const today = schKey(Date.now()), by = {};
   posts.forEach(p => (by[schKey(p.at * 1000)] ||= []).push(p));
-  (d.posts || []).forEach(p => { if (["scheduled", "posting", "posted"].includes(p.status)) { const k = schKey(p.at * 1000); (cnt[k] ||= {})[p.platform] = (cnt[k][p.platform] || 0) + 1; } });
   const days = Array.from({length: n}, (_, i) => { const t = schAdd(g0, i), k = schKey(t);
-    return {t, k, dt: new Date(t), list: by[k] || [], today: k === today, past: t + SCH_DAY <= Date.now(), out: s.mode === "month" && new Date(t).getMonth() !== new Date(s.start).getMonth(),
-      full: plats.length > 0 && plats.every(pl => (cnt[k]?.[pl] || 0) >= lim)}; });
+    return {t, k, dt: new Date(t), list: by[k] || [], today: k === today, past: t + SCH_DAY <= Date.now(), out: s.mode === "month" && new Date(t).getMonth() !== new Date(s.start).getMonth()}; });
   let grid;
   if (s.mode === "month") {
     grid = `<div class="sch-mh">${days.slice(0, 7).map(x => `<span>${f(x.t, {weekday: "long"})}</span>`).join("")}</div><div class="sch-mg" style="grid-template-rows:repeat(${n / 7},minmax(0,1fr))">${days.map(x => {
-      const gs = schGroups(x.list), more = gs.length - 3, open = !x.past && !x.full;
+      const gs = schGroups(x.list), more = gs.length - 3, open = !x.past;
       return `<div class="sch-md sch-day${x.today ? " today" : ""}${x.past ? " past" : ""}${x.out ? " out" : ""}${open ? " can" : ""}" data-day="${x.t}"${open ? ` data-act="schadd" data-t="${x.t}" title="Schedule a video on ${esc(f(x.t, {weekday: "long", day: "numeric", month: "long"}))}"` : ""}>
         <span class="sch-mn">${x.dt.getDate()}</span>
         ${gs.slice(0, 3).map(g => { const RANK = {run: 5, bad: 4, warn: 3, wait: 2, ok: 1, off: 0}, st = g.map(p => schStat(p)[0]).sort((a, b) => RANK[b] - RANK[a])[0];
@@ -4837,12 +4833,12 @@ function drawSchedule() {
         ${more > 0 ? `<span class="sch-more" data-act="schday" data-t="${x.t}">+${more} more</span>` : ""}</div>`; }).join("")}</div>`;
   } else {
     grid = `<div class="sch-wk">${days.map(x => {
-      const gs = schGroups(x.list), open = !x.past && !x.full, nowTop = x.today;
+      const gs = schGroups(x.list), open = !x.past, nowTop = x.today;
       return `<div class="sch-wc sch-day${x.today ? " today" : ""}${x.past ? " past" : ""}" data-day="${x.t}">
-        <div class="sch-wh"><span>${f(x.t, {weekday: "short"})} ${x.dt.getDate()}</span>${x.full ? `<small>Full</small>` : ""}</div>
+        <div class="sch-wh"><span>${f(x.t, {weekday: "short"})} ${x.dt.getDate()}</span></div>
         ${nowTop ? `<div class="sch-nowl"><i></i></div>` : ""}
         <div class="sch-wl">${gs.map(schCard).join("")}</div>
-        ${open ? `<button class="sch-addb" data-act="schadd" data-t="${x.t}">${ic("plus")}Schedule</button>` : x.full ? `<span class="sch-addb off">Day is full</span>` : ""}</div>`; }).join("")}</div>`;
+        ${open ? `<button class="sch-addb" data-act="schadd" data-t="${x.t}">${ic("plus")}Schedule</button>` : ""}</div>`; }).join("")}</div>`;
   }
   const keep = window.scrollY;
   put(box, `<div class="sch-wrap">${tools}${note}<div class="sch-main"><div class="sch-cal">${grid}</div></div></div>`);
@@ -5031,7 +5027,6 @@ document.addEventListener("change", e => {
   }
   if (e.target.dataset?.sf && S.schAdd) { S.schAdd.f[e.target.dataset.sf] = e.target.value; return schPick(); }
   const k = e.target.dataset?.sch; if (!k) return;
-  if (k === "limit") return send("/api/settings", {day_limit: +e.target.value}, "PUT").then(loadSchedule, er => toast(er.message, "bad"));
   schState()[k] = e.target.value; drawSchedule();
 });
 document.addEventListener("input", e => {

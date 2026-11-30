@@ -21,7 +21,7 @@ DEFAULTS = {"name": "", "channel": "", "style": "bounce", "layout": "blur", "cap
             "decide_mode": "both", "must_clip_min": 0, "min_gap_min": 2,
             "game": "", "hook_text": "", "description_text": "",
             "trigger_words": "clip that, clip it",
-            "autopost": False, "accounts": [], "post_min_score": 75, "post_gap_min": 45, "daily_cap": 6,
+            "autopost": False, "accounts": [], "post_min_score": 75, "post_gap_min": 45,
             "privacy": "public", "post_footer": "", "rate_per_1k": 0.0, "channels": {},
             "lang": "en",    # the language this creator speaks: picks the speech model, for live recordings too
             # `campaigns` is every campaign this creator is clipped for (add_campaign and friends below). Each has
@@ -226,7 +226,7 @@ def _campaign(e: dict, base: dict = None):
 
 def _autopost(a) -> dict:
     """A campaign's own auto-post: which accounts its clips go to, the lowest score that goes, how far apart posts
-    go out (0: each as soon as it's made) and at most how many a day on each account."""
+    go out (0: each as soon as it's made)."""
     a = a if isinstance(a, dict) else {}
 
     def num(k, lo, hi, d):
@@ -236,7 +236,7 @@ def _autopost(a) -> dict:
             return d
     accs = [str(x)[:40] for x in a.get("accounts", [])][:20] if isinstance(a.get("accounts"), list) else []
     return {"on": bool(a.get("on")) and bool(accs), "accounts": accs, "min_score": num("min_score", 0, 100, 70),
-            "gap_min": num("gap_min", 0, 10080, 300), "cap": num("cap", 1, 50, 6)}
+            "gap_min": num("gap_min", 0, 10080, 300)}
 
 
 # ---------------------------------------------------------------- the account's campaigns ("My campaigns")
@@ -430,7 +430,7 @@ def drop_campaign(cid, key: str):
 
 
 NUMERIC = {"min_len": (5, 120), "max_len": (10, 180), "max_clips": (1, 20), "min_score": (0, 100), "buffer_min": (5, 120), "live_per_hour": (1, 60), "ai_every_min": (1, 30), "auto_jump_pct": (20, 300), "must_clip_min": (0, 240), "min_gap_min": (0, 60),
-           "post_min_score": (0, 100), "post_gap_min": (5, 1440), "daily_cap": (1, 50)}
+           "post_min_score": (0, 100), "post_gap_min": (5, 1440)}
 
 
 def root(cid) -> Path:
