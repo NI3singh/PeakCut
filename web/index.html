@@ -282,6 +282,34 @@ label.ck input{accent-color:var(--brand);margin:0}
 .empty img{width:56px;height:56px;margin-bottom:12px}
 .empty b{display:block;color:var(--brand-ink);font-size:15px;font-weight:600}
 
+/* ---------- YouTube search: pictures and text only, never a player */
+.yt-page{max-width:1040px;margin:0 auto;padding:26px 0 54px}
+.yt-form{display:flex;gap:10px;align-items:center}
+.yt-query{position:relative;flex:1;min-width:0}
+.yt-query svg{position:absolute;left:16px;top:50%;width:20px;height:20px;margin-top:-10px;color:var(--faint);pointer-events:none}
+.yt-query input{width:100%;height:52px;border:1px solid var(--line-2);border-radius:12px;background:#fff;color:var(--text);font:inherit;font-size:16px;padding:0 16px 0 46px;outline:none;transition:border-color .15s ease}
+.yt-query input:focus{border-color:var(--brand)}
+.yt-form .btn{height:52px;padding:0 22px;flex:none}
+.yt-filters{display:flex;gap:7px;margin:16px 0 8px}
+.yt-filter{height:32px;padding:0 13px;border:0;border-radius:999px;background:var(--muted);color:var(--dim);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background-color .15s ease,color .15s ease}
+.yt-filter:hover,.yt-filter:focus-visible{background:#EDE3DB;color:var(--text)}
+.yt-filter.on{background:var(--brand-soft);color:var(--brand-ink)}
+.yt-list{border-top:1px solid var(--line)}
+.yt-hit{display:grid;grid-template-columns:280px minmax(0,1fr);gap:20px;width:100%;padding:18px 0;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.yt-thumb{position:relative;display:block;aspect-ratio:16/9;border:1px solid transparent;border-radius:12px;overflow:hidden;background:var(--muted);transition:border-color .15s ease}
+.yt-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.yt-badge{position:absolute;left:8px;bottom:8px;padding:3px 7px;border-radius:5px;background:rgba(20,12,8,.84);color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em}
+.yt-badge.live{background:#E5323F}
+.yt-copy{display:block;min-width:0;padding:3px 0}
+.yt-name{display:block;color:var(--brand-ink);font-size:17px;font-weight:600;line-height:1.35;transition:color .15s ease}
+.yt-hit:hover .yt-name,.yt-hit:focus-visible .yt-name{color:var(--brand)}
+.yt-hit:hover .yt-thumb,.yt-hit:focus-visible .yt-thumb{border-color:var(--brand)}
+.yt-meta{display:block;margin-top:8px;color:var(--faint);font-size:12px}
+.yt-desc{display:-webkit-box;margin-top:9px;overflow:hidden;color:var(--dim);font-size:13px;line-height:1.5;white-space:normal;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.yt-use{display:inline-block;margin-top:10px;color:var(--brand-ink);font-size:12px;font-weight:600}
+.yt-note{max-width:560px;line-height:1.5}
+@media (max-width:700px){.yt-page{padding-top:18px}.yt-form{align-items:stretch;flex-direction:column}.yt-form .btn{justify-content:center}.yt-hit{grid-template-columns:1fr;gap:12px}.yt-name{font-size:16px}}
+
 /* ---------- home hero + composer */
 .hero{position:relative;padding:32px 28px 34px;text-align:center}
 .hero .ga-bg{position:absolute;top:24px;bottom:-40px;left:0;width:100%;pointer-events:none;user-select:none;z-index:0;
@@ -2795,6 +2823,7 @@ function moveInd() {
 }
 function drawShell() {  const nav = (v, icon, label, extra = "") => `<button class="nav-item ${S.view === v ? "on" : ""}" data-act="go" data-v="${esc(v)}" title="${esc(label)}">${icon}<span class="label">${esc(label)}</span>${extra}</button>`;
   put($("#nav"), nav("overview", navIc("home", "overview"), "Home") +
+    nav("youtube", navIc("search", "youtube"), "YouTube") +
     nav("library", navIc("film", "library"), "All videos", (() => {
       // anything of yours still moving: a video being made, a stream being recorded, or a clip being made again
       const making = S.jobs.filter(j => ["queued", "running"].includes(j.status)).length,
@@ -2823,11 +2852,12 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
       <button class="icon-btn bell" data-act="bell" title="Notifications" aria-label="Notifications${S.status.unread ? `, ${S.status.unread} new` : ""}" aria-haspopup="dialog">${ic("bell")}${S.status.unread ? `<span class="dotn">${S.status.unread > 9 ? "9+" : S.status.unread}</span>` : ""}</button></div>` : ""));
   const c = creator();
   const recording = S.creators.filter(x => x.live_job).length;
-  let title = {overview:"Home", library:"All videos", settings:"Settings", styles:"Styles", usage:"AI", discover:"Streamers", campaigns:"Campaigns", schedule:"Schedule", updates:"What's new"}[S.view] || "", sub = "", act = "";
+  let title = {overview:"Home", youtube:"YouTube", library:"All videos", settings:"Settings", styles:"Styles", usage:"AI", discover:"Streamers", campaigns:"Campaigns", schedule:"Schedule", updates:"What's new"}[S.view] || "", sub = "", act = "";
   if (S.view === "usage") sub = "Your AI service and key, and what the AI has been used for.";
   if (S.view === "campaigns") sub = "Brands pay you per view.";
   if (S.view === "discover") sub = "Clipped live, 24/7.";
   if (S.view === "schedule") sub = "When your clips go out.";
+  if (S.view === "youtube") sub = "Find a video without leaving PeakCut.";
   if (S.view === "overview") sub = `${greeting()}. ${S.creators.length} streamer${S.creators.length === 1 ? "" : "s"}${recording ? `, ${recording} recording now` : ""}.`;
   if (S.view === "library") sub = "Every video and recording.";
   if (S.view === "settings") sub = (S.status.accounts === false ? "Your AI key, apps and storage." : "Profile, security, apps and AI.");
@@ -3491,7 +3521,7 @@ document.addEventListener("change", async e => {
   catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; $(".pv", p).textContent = "Add to a creator"; }
 });
 
-const ROUTES = {overview: "", library: "videos", settings: "settings", usage: "ai", styles: "styles", discover: "live", campaigns: "campaigns", schedule: "schedule", updates: "updates"};
+const ROUTES = {overview: "", youtube: "youtube", library: "videos", settings: "settings", usage: "ai", styles: "styles", discover: "live", campaigns: "campaigns", schedule: "schedule", updates: "updates"};
 function pathFor(v, tab) {
   if (v.startsWith("c:")) return `/app/creators/${encodeURIComponent(v.slice(2))}${tab && tab !== "clips" ? "/" + tab : ""}`;
   if (v === "settings") return "/app/settings" + (tab ? "/" + tab : "");
@@ -3539,6 +3569,7 @@ function go(v, tab, fromHistory) {
   $("#heroSlot").innerHTML = v === "overview" ? `<section class="hero"><div class="ga-bg" id="appAscii" aria-hidden="true"></div>${updCard()}<h2>What do you want to clip today?</h2>
       <p>Paste a link or drop in videos. You get captioned shorts back.</p><div id="add"></div></section>` : "";
   if (v === "overview") { view.innerHTML = `<div id="homeLive"></div><div id="homeCamps"></div><div id="ov"></div>`; drawHomeLive(); loadHomeLive(); drawHomeCamps(); if (!S.cp.rows || Date.now() - (S.cp.at || 0) > 600000) loadCampaigns(); }
+  else if (v === "youtube") { view.innerHTML = youtubePage(); $("#ytform").addEventListener("submit", e => { e.preventDefault(); youtubeSearch(); }); }
   else if (v === "library") view.innerHTML = `<div id="add"></div><div id="jobs"></div>`;
   else if (v === "settings") view.innerHTML = `<div id="sform"></div>`;
   else if (v === "usage") { view.innerHTML = `<div id="aikey"></div><div id="usage"></div>`; drawAiKey(); loadUsage(); }
@@ -3566,6 +3597,49 @@ function setTab(t) {
   if (t === "clips") { drawAdd("compact"); drawCampBar(); }
   if (t === "setup" || t === "campaign") drawCreatorForm();
   render();
+}
+
+function ytState() { return S.yt ||= {q: "", event: "", rows: [], err: "", loading: false, searched: false, req: 0}; }
+function youtubePage() {
+  const y = ytState();
+  return `<section class="yt-page"><form class="yt-form" id="ytform"><label class="yt-query">${ic("search")}<input id="ytq" type="search" maxlength="200" autocomplete="off" value="${esc(y.q)}" placeholder="Search YouTube: GTA 6 gameplay, Raj Shamani podcast…" aria-label="Search YouTube"></label><button class="btn primary" id="ytgo" type="submit">${ic("search")}Search</button></form>
+    <div class="yt-filters" role="group" aria-label="Result type">${[["", "All"], ["completed", "Videos"], ["live", "Live"]].map(([v, label]) => `<button type="button" class="yt-filter${y.event === v ? " on" : ""}" data-act="ytfilter" data-v="${v}" aria-pressed="${y.event === v}">${label}</button>`).join("")}</div>
+    <div id="ytresults">${youtubeResults()}</div></section>`;
+}
+function youtubeResults() {
+  const y = ytState();
+  if (!S.accounts.some(a => a.platform === "youtube")) return `<div class="empty"><b>Connect YouTube to search</b><span class="yt-note">Your existing YouTube connection is used securely on the server. No videos play here.</span><button class="btn primary" style="margin-top:12px" data-act="go" data-v="settings" data-t="apps">${ic("plug")}Connect YouTube</button></div>`;
+  if (y.loading) return `<div class="empty"><b>Searching YouTube…</b><span>Videos, podcasts and live broadcasts.</span></div>`;
+  if (y.err) return `<div class="empty"><b>Couldn't search YouTube</b><span class="yt-note">${esc(y.err)}</span></div>`;
+  if (!y.searched) return `<div class="empty"><b>Find your next video</b><span class="yt-note">Search YouTube without leaving PeakCut. Pick a result to put its link on Home; nothing plays automatically.</span></div>`;
+  if (!y.rows.length) return `<div class="empty"><b>No videos found</b><span>Try a different title, channel or topic.</span></div>`;
+  return `<div class="yt-list">${y.rows.map(r => {
+    const date = new Date(r.published), when = Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString([], {year: "numeric", month: "short", day: "numeric"});
+    const badge = r.broadcast === "live" ? `<span class="yt-badge live">LIVE</span>` : r.broadcast === "upcoming" ? `<span class="yt-badge">UPCOMING</span>` : "";
+    return `<button type="button" class="yt-hit" data-act="ytuse" data-id="${esc(r.id)}" aria-label="Use ${esc(r.title)} on Home"><span class="yt-thumb"><img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">${badge}</span><span class="yt-copy"><span class="yt-name">${esc(r.title)}</span><span class="yt-meta">${esc(r.channel)}${when ? ` · ${esc(when)}` : ""}</span><span class="yt-desc">${esc(r.description || "No description provided.")}</span><span class="yt-use">Use this video on Home →</span></span></button>`;
+  }).join("")}</div>`;
+}
+function youtubeDraw() {
+  const y = ytState(), box = $("#ytresults"); if (box) box.innerHTML = youtubeResults();
+  const goBtn = $("#ytgo"); if (goBtn) { goBtn.disabled = y.loading; goBtn.innerHTML = y.loading ? `<i class="cw-spin"></i>Searching…` : `${ic("search")}Search`; }
+  $$("[data-act='ytfilter']").forEach(b => { const on = b.dataset.v === y.event; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+}
+async function youtubeSearch() {
+  const y = ytState(), q = ($("#ytq")?.value || "").trim();
+  if (!q) { $("#ytq")?.focus(); return; }
+  y.q = q; y.loading = true; y.err = ""; y.searched = true;
+  const req = ++y.req; youtubeDraw();
+  try {
+    const out = await api(`/api/youtube/search?q=${encodeURIComponent(y.q)}&event=${encodeURIComponent(y.event)}`);
+    if (req === y.req) y.rows = out.items || [];
+  } catch (err) { if (req === y.req) { y.rows = []; y.err = err.message; } }
+  finally { if (req === y.req) { y.loading = false; youtubeDraw(); } }
+}
+function youtubeUse(id) {
+  const r = ytState().rows.find(x => x.id === id); if (!r) return;
+  go("overview");
+  const input = $("#url"); input.value = r.url; onLink(input); input.focus();
+  toast("Your YouTube link is ready on Home. Press Make clips.", "ok");
 }
 
 /* ============================================================ add bar */
@@ -6338,6 +6412,8 @@ document.addEventListener("click", async e => {
     if (a === "collapse") { const m = $("#app").classList.toggle("mini"); try { localStorage.setItem("mini", m ? "1" : ""); } catch {} return; }
     if (a === "toggleopts") { const p = $(".composer-opts"), open = !p.classList.contains("open"); slide(p, open); p.inert = !open; b.classList.toggle("on", open); b.setAttribute("aria-expanded", String(open)); return; }
     if (a === "focusurl") return $("#url")?.focus();
+    if (a === "ytfilter") { ytState().event = d.v || ""; youtubeDraw(); if (($("#ytq")?.value || "").trim()) youtubeSearch(); return; }
+    if (a === "ytuse") return youtubeUse(d.id);
     if (a === "step") {
       const t = d.to;
       if (t === "newcreator") return $('[data-act="newcreator"]').click();

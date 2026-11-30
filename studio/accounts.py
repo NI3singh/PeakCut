@@ -7,6 +7,7 @@ never to users."""
 import base64
 import hashlib
 import hmac
+import html
 import json
 import re
 import secrets
@@ -363,6 +364,42 @@ def _yt_token(acc) -> str:
     acc.update(access_token=tok["access_token"], expires=time.time() + tok.get("expires_in", 3600) - 60)
     _put(acc)
     return acc["access_token"]
+
+
+def youtube_search(query: str, event: str = "") -> dict:
+    """YouTube videos and live broadcasts found with the signed-in user's own YouTube connection."""
+    q = " ".join(str(query or "").split())[:200]
+    if not q:
+        raise ValueError("Type something to search for on YouTube.")
+    if event not in ("", "completed", "live"):
+        raise ValueError("Choose all videos, videos only, or live broadcasts.")
+    acc = next((a for a in _all() if a.get("platform") == "youtube"), None)
+    if not acc:
+        raise ValueError("Connect a YouTube account in Settings, Connected apps first.")
+    params = {"part": "snippet", "q": q, "type": "video", "maxResults": 20, "safeSearch": "moderate"}
+    if event:
+        params["eventType"] = event
+    r = httpx.get("https://www.googleapis.com/youtube/v3/search", params=params,
+                  headers={"Authorization": f"Bearer {_yt_token(acc)}"}, timeout=30)
+    if r.status_code == 401:
+        raise RuntimeError("Your YouTube sign-in was refused. Reconnect YouTube in Settings, Connected apps, then try again.")
+    if r.status_code == 403:
+        raise RuntimeError("YouTube refused the search. Check that YouTube Data API v3 is enabled and your API quota is available.")
+    data = _check(r, "Searching YouTube").json()
+    rows = []
+    for item in data.get("items", []):
+        vid = str((item.get("id") or {}).get("videoId") or "")
+        if not re.fullmatch(r"[\w-]{11}", vid):
+            continue
+        sn = item.get("snippet") or {}
+        rows.append({"id": vid, "url": f"https://www.youtube.com/watch?v={vid}",
+                     "title": html.unescape(str(sn.get("title") or "YouTube video"))[:300],
+                     "description": html.unescape(str(sn.get("description") or ""))[:1000],
+                     "channel": html.unescape(str(sn.get("channelTitle") or "YouTube"))[:200],
+                     "published": str(sn.get("publishedAt") or "")[:40],
+                     "broadcast": sn.get("liveBroadcastContent") if sn.get("liveBroadcastContent") in ("live", "upcoming") else "none",
+                     "thumb": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"})
+    return {"items": rows}
 
 
 def youtube_upload(acc, path: Path, title: str, description: str, tags: list, privacy: str):
