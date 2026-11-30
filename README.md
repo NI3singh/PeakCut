@@ -10,7 +10,8 @@ creator's live stream and clip the highlights while the stream is still running.
 ## What it does
 
 - **Clips from any video.** Transcribes the audio, asks an AI which moments would hold a stranger's attention, and
-  renders each one with captions in one of three styles.
+  renders each one with captions in one of three styles. The default allows up to 6 clips per hour of video, with
+  at least 6 allowed for shorter videos; only strong moments found by the AI are made.
 - **Live clipping.** Records a stream into a rolling buffer and clips as it happens, using loudness, chat activity
   and the transcript.
 - **Workspaces per creator.** Channels, clip settings, posting rules and an activity log for each creator you clip.

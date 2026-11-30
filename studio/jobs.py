@@ -117,6 +117,12 @@ DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "la
 LIMITS = {"max_clips": (1, 20), "min_len": (5, 120), "max_len": (10, 180), "quality": (360, 2160)}
 
 
+def clip_limit(options, duration) -> int:
+    """The setting is clips per hour, with at least that many allowed for a shorter video."""
+    per_hour = max(1, int(options.get("max_clips", DEFAULTS["max_clips"])))
+    return max(per_hour, math.ceil(per_hour * max(0, duration) / 3600))
+
+
 def clean_options(options) -> dict:
     """Only known settings, each inside its allowed range. Raises ValueError on nonsense."""
     out = {}
@@ -1327,6 +1333,7 @@ def _run_job(job):
     futures = []
     step = BLOCK * 16000 if span > PROGRESSIVE_FROM else hi - lo
     blocks = [(x, min(hi, x + step)) for x in range(lo, hi, step)] or [(lo, hi)]
+    target_clips = clip_limit(o, span)
     words, tokens, model = [], 0, None
     done_blocks = 0
     yt = None
@@ -1411,7 +1418,7 @@ def _run_job(job):
             words += [dict(w, s=round(w["s"] + shift, 2), e=round(w["e"] + shift, 2)) for w in bw]
             (d / "words.json").write_text(json.dumps(words), encoding="utf-8")
         _set(job, stage=("Looking closely for the best moments" if forcing else "Finding the best moments") + where, word_count=len(words))
-        left = int(o["max_clips"]) - len(job["clips"])
+        left = target_clips - len(job["clips"])
         if left <= 0 or len(bw) < 8:
             job["done_blocks"] = bi + 1
             save(job)
