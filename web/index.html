@@ -297,9 +297,11 @@ label.ck input{accent-color:var(--brand);margin:0}
 .yt-list{border-top:1px solid var(--line)}
 .yt-hit{display:grid;grid-template-columns:280px minmax(0,1fr);gap:20px;width:100%;padding:18px 0;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer}
 .yt-thumb{position:relative;display:block;aspect-ratio:16/9;border:1px solid transparent;border-radius:12px;overflow:hidden;background:var(--muted);transition:border-color .15s ease}
-.yt-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.yt-thumb img{display:block;width:100%;height:100%;object-fit:cover;opacity:0}
+.yt-thumb:hover img{opacity:1}
 .yt-badge{position:absolute;left:8px;bottom:8px;padding:3px 7px;border-radius:5px;background:rgba(20,12,8,.84);color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em}
 .yt-badge.live{background:#E5323F}
+.yt-badge.length{left:auto;right:8px;font-variant-numeric:tabular-nums}
 .yt-copy{display:block;min-width:0;padding:3px 0}
 .yt-name{display:block;color:var(--brand-ink);font-size:17px;font-weight:600;line-height:1.35;transition:color .15s ease}
 .yt-hit:hover .yt-name,.yt-hit:focus-visible .yt-name{color:var(--brand)}
@@ -554,6 +556,23 @@ a.ai-link{text-decoration:none}
 .set-sec h2{font-size:17px;color:var(--brand-ink);margin-bottom:4px}
 .set-sec .help{margin-bottom:16px}
 .set-load{padding:40px 0;color:var(--faint)}
+.bump-flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 18px;color:var(--dim);font-size:13px;font-weight:600}
+.bump-flow span{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--muted)}
+.bump-flow i{font-style:normal;color:var(--faint)}
+.bump-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.bump-card{min-width:0;padding:16px;border:1px solid var(--line);border-radius:var(--r-lg);background:#fff}
+.bump-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.bump-head h3{margin:0 0 3px;font-size:15px;color:var(--brand-ink)}.bump-head p{margin:0;font-size:12.5px;color:var(--dim)}
+.bump-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:150px;padding:16px;border:1px dashed var(--line-2);border-radius:10px;background:var(--bg);text-align:center;transition:border-color .15s ease,color .15s ease,background-color .15s ease}
+.bump-drop.over{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-ink)}
+.bump-drop>svg{width:25px;height:25px;color:var(--brand-deep)}.bump-drop>b{font-size:13px}.bump-drop>span{font-size:12px;color:var(--dim)}
+.bump-drop .btn{margin-top:4px}.bump-drop.busy{pointer-events:none;opacity:.65}
+.bump-preview{margin-bottom:12px;border-radius:10px;overflow:hidden;background:#000;aspect-ratio:16/10}
+.bump-preview video{display:block;width:100%;height:100%;object-fit:contain}
+.bump-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;font-size:12px;color:var(--dim)}
+.bump-meta b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-size:13px}
+.bump-actions{display:flex;gap:8px;flex-wrap:wrap}.bump-missing{margin:10px 0;color:var(--bad);font-size:12.5px}
+@media (max-width:900px){.bump-grid{grid-template-columns:1fr}}
 .fields.narrow{max-width:420px;grid-template-columns:1fr}
 .prof{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 .prof-pic{width:56px;height:56px;font-size:22px;border-radius:50%;object-fit:cover;color:#fff}
@@ -2365,6 +2384,7 @@ const I = {
 const ic = n => `<svg viewBox="0 0 256 256" aria-hidden="true">${I[n]}</svg>`;
 const navIc = (n, v) => ic(S.view === v && I[n + "_f"] ? n + "_f" : n);
 const fmt = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0"); };
+const clipSeconds = c => c.end - c.start + (c.bumpers || []).reduce((total, b) => total + (Number(b.duration) || 0), 0);
 const clock = t => new Date(t * 1000).toLocaleString([], {weekday:"short", hour:"2-digit", minute:"2-digit"});
 const when = t => new Date(t * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
 const opts = (map, val) => Object.entries(map).map(([k, v]) => `<option value="${esc(k)}"${String(k) === String(val) ? " selected" : ""}>${esc(v)}</option>`).join("");
@@ -3616,7 +3636,8 @@ function youtubeResults() {
   return `<div class="yt-list">${y.rows.map(r => {
     const date = new Date(r.published), when = Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString([], {year: "numeric", month: "short", day: "numeric"});
     const badge = r.broadcast === "live" ? `<span class="yt-badge live">LIVE</span>` : r.broadcast === "upcoming" ? `<span class="yt-badge">UPCOMING</span>` : "";
-    return `<button type="button" class="yt-hit" data-act="ytuse" data-id="${esc(r.id)}" aria-label="Use ${esc(r.title)} on Home"><span class="yt-thumb"><img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">${badge}</span><span class="yt-copy"><span class="yt-name">${esc(r.title)}</span><span class="yt-meta">${esc(r.channel)}${when ? ` · ${esc(when)}` : ""}</span><span class="yt-desc">${esc(r.description || "No description provided.")}</span><span class="yt-use">Use this video on Home →</span></span></button>`;
+    const length = r.broadcast === "none" && r.duration > 0 ? `<span class="yt-badge length">${fmt(r.duration)}</span>` : "";
+    return `<button type="button" class="yt-hit" data-act="ytuse" data-id="${esc(r.id)}" aria-label="Use ${esc(r.title)} on Home"><span class="yt-thumb"><img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">${badge}${length}</span><span class="yt-copy"><span class="yt-name">${esc(r.title)}</span><span class="yt-meta">${esc(r.channel)}${when ? ` · ${esc(when)}` : ""}</span><span class="yt-desc">${esc(r.description || "No description provided.")}</span><span class="yt-use">Use this video on Home →</span></span></button>`;
   }).join("")}</div>`;
 }
 function youtubeDraw() {
@@ -4113,7 +4134,7 @@ function clipHtml(j, c) {
   const key = `c:${j.id}:${c.id}`, busyClip = c.status === "queued" || c.status === "rendering";
   return `<article class="clip ${sel().has(key) ? "picked" : ""}">
     <button class="shot" data-act="openclip" ${a} aria-label="Open clip: ${esc(c.title || c.hook)}">${body}
-      <span class="badge l ${scoreCls(c.score)}" title="${c.score ? "AI score" : "Made by hand"}">${c.score ? `Score ${c.score}` : "By hand"}</span><span class="badge r">${fmt(c.end - c.start)}</span>${clipDots(c)}</button>
+      <span class="badge l ${scoreCls(c.score)}" title="${c.score ? "AI score" : "Made by hand"}">${c.score ? `Score ${c.score}` : "By hand"}</span><span class="badge r">${fmt(clipSeconds(c))}</span>${clipDots(c)}</button>
     <div class="clip-body">
       <div class="ttl2" title="${esc(c.title || c.hook || "")}">${esc(c.title || c.hook || "Untitled clip")}</div>
       ${c.status === "done" ? clipWhere(c) : ""}
@@ -4975,7 +4996,7 @@ function schPick() {      // the filters and the clip grid
   if (f.sort === "fresh") list.sort((x, y) => busy.has(x.j.id + "/" + x.c.id) - busy.has(y.j.id + "/" + y.c.id));
   put($("#schpick"), list.length ? list.map(({j, c, cp}) => { const on = a.j === j.id && a.c === c.id, used = busy.has(j.id + "/" + c.id);
     return `<button type="button" class="sch-pc${on ? " on" : ""}" data-act="schpick" data-j="${esc(j.id)}" data-c="${esc(c.id)}">
-      <span class="sch-pi"><img src="/media/${esc(j.id)}/${esc(c.cover)}?v=${c.version}" alt="" loading="lazy">${c.score ? `<em class="${scoreCls(c.score)}">${c.score}</em>` : ""}<i>${fmt(c.end - c.start)}</i>${used ? `<u>Scheduled</u>` : ""}${on ? `<b class="sch-ok">${ic("check")}</b>` : ""}</span>
+      <span class="sch-pi"><img src="/media/${esc(j.id)}/${esc(c.cover)}?v=${c.version}" alt="" loading="lazy">${c.score ? `<em class="${scoreCls(c.score)}">${c.score}</em>` : ""}<i>${fmt(clipSeconds(c))}</i>${used ? `<u>Scheduled</u>` : ""}${on ? `<b class="sch-ok">${ic("check")}</b>` : ""}</span>
       <span class="sch-pt">${esc(c.title || c.hook || "Untitled clip")}</span><small>${esc(cp?.name || S.creators.find(x => x.id === j.creator)?.name || j.title || "")}</small></button>`; }).join("")
     : `<p class="help sch-nomatch">No clips match. Clear a filter or the search.</p>`);
 }
@@ -5941,6 +5962,7 @@ const setTabs = () => [
   ...(S.status.accounts === false ? [] : [["profile", "Profile", "user", "Your name, email and how you sign in"],
                                           ["security", "Security", "lock", "Password and signing out"]]),
   ["apps", "Connected apps", "plug", "Where your clips get posted"],
+  ["bumpers", "Clip Assembly", "film", "A short opening or ending for new clips"],
   ...(S.status.user?.is_admin ? [["speech", "Speech models", "chat", "The languages PeakCut can hear"],
                                  ["storage", "Storage", "folder", "Where videos and clips are kept"],
                                  ["updates", "Updates", "up", "Get new versions"]] : []),
@@ -5953,6 +5975,13 @@ async function drawSettings() {
     <div class="set-body" id="setbody"><div class="set-load">Loading…</div></div></div>`;
   const body = $("#setbody");
   try {
+    if (tab === "bumpers") {
+      const r = await api("/api/bumpers");
+      body.innerHTML = `<section class="set-sec"><h2>Clip Assembly</h2><p class="help">Put a short intro before or outro after every new clip. Each finished preview, download and post includes the sections you enable.</p>
+        <div class="bump-flow"><span>Intro</span><i>→</i><span>Original clipped video</span><i>→</i><span>Outro</span></div>
+        <div class="bump-grid">${bumperCard("intro", "Before the clip", r.intro)}${bumperCard("outro", "After the clip", r.outro)}</div>
+        <p class="help" style="margin-top:16px">Changes apply to new and re-made clips. Finished clips and their scheduled posts stay exactly as they are.</p></section>`;
+    }
     if (tab === "app") {
       body.innerHTML = `<section class="set-sec"><h2>PeakCut as an app</h2><p class="help">Put a PeakCut icon on your desktop and in the Start menu. Clicking it starts PeakCut and opens it in its own window, so you never have to run a command again.</p>
         <div class="row" style="margin:14px 0"><img src="/brand/peakcut.ico" alt="" width="40" height="40"><button class="btn primary" data-act="mkicon">${ic("down")}Create the PeakCut icon</button></div>
@@ -6074,6 +6103,29 @@ async function drawSettings() {
     }
   } catch (e) { body.innerHTML = `<div class="set-load">${esc(e.message)}</div>`; }
 }
+function bumperCard(slot, title, item) {
+  const label = slot === "intro" ? "Intro" : "Outro";
+  return `<article class="bump-card"><div class="bump-head"><div><h3>${label}</h3><p>${title}</p></div>
+    <label class="sw"><input type="checkbox" data-bumper-toggle="${slot}" ${item.enabled ? "checked" : ""} ${item.has_video || item.name ? "" : "disabled"} aria-label="Enable ${label.toLowerCase()}"><small>${item.enabled ? "On" : "Off"}</small></label></div>
+    ${item.has_video ? `<div class="bump-preview"><video src="${esc(item.preview)}" controls preload="metadata" playsinline></video></div>
+      <div class="bump-meta"><b title="${esc(item.name)}">${esc(item.name)}</b><span>${fmt(item.duration)}</span></div>
+      <div class="bump-actions"><button class="btn sm" data-act="bumperpick" data-slot="${slot}">${ic("up")}Replace</button><button class="btn sm ghost" data-act="bumperremove" data-slot="${slot}">${ic("trash")}Remove</button></div>`
+    : `<div class="bump-drop" data-bumper-drop="${slot}">${ic("up")}<b>Drop your ${label.toLowerCase()} video here</b><span>MP4, MOV, MKV or WebM</span><button class="btn sm primary" data-act="bumperpick" data-slot="${slot}">Choose video</button></div>
+      ${item.name ? `<p class="bump-missing">The saved ${label.toLowerCase()} video is missing. Add it again, turn it off, or <button class="btn sm ghost" data-act="bumperremove" data-slot="${slot}">remove it</button>.</p>` : ""}`}
+    <input type="file" id="bump_${slot}" accept="video/*" hidden></article>`;
+}
+async function uploadBumper(slot, file) {
+  if (!file) return;
+  if (file.size > S.status.max_upload_mb * 1048576) return toast(`That file is too big. The limit is ${S.status.max_upload_mb} MB.`, "bad");
+  const drop = $(`[data-bumper-drop="${slot}"]`), buttons = $$(`[data-slot="${slot}"]`);
+  drop?.classList.add("busy"); buttons.forEach(x => x.disabled = true);
+  try {
+    const form = new FormData(); form.append("file", file);
+    await api(`/api/bumpers/${slot}`, {method: "POST", body: form});
+    toast(`${slot === "intro" ? "Intro" : "Outro"} added and enabled.`, "ok");
+  } catch (er) { toast(er.message, "bad"); }
+  finally { if (S.view === "settings" && S.stab === "bumpers") drawSettings(); }
+}
 async function saveSettings() { const d = {}; $$("#sform [data-s]").forEach(i => d[i.dataset.s] = i.value); await send("/api/settings", d, "PUT"); }
 
 /* ============================================================ clip editor */
@@ -6105,7 +6157,7 @@ function drawClipDlg(full) {
       <div class="ce2-l"><div class="ce2-box"><div id="stage" class="ce2-vid">${stage}</div></div></div>
       <div class="ce2-r">
         <div class="ce3-head"><div><b title="${esc(c.title || c.hook || "")}">${esc(c.title || c.hook || "Untitled clip")}</b>
-          <span>${fmt(c.end - c.start)}${cr ? ` · ${esc(cr.name)}` : ""}${c.score ? ` · Score ${c.score}` : ""}</span>
+          <span>${fmt(clipSeconds(c))}${cr ? ` · ${esc(cr.name)}` : ""}${c.score ? ` · Score ${c.score}` : ""}</span>
           ${cp ? `<span class="ce3-camp cc${cp.color}"><i></i>${esc(cp.name)}</span>` : ""}</div>
           <button class="btn icon ghost sm" data-act="closedlg" aria-label="Close">${ic("x")}</button></div>
         <div class="ce3-f"><label>Title <small id="cdsaved"></small><button type="button" class="btn sm ghost ce3-ai" data-act="writetext">${ic("bolt")}Write again with AI</button></label><input data-tx="title" maxlength="100" value="${esc(c.title)}" placeholder="What the post is called"></div>
@@ -6289,11 +6341,27 @@ $("#file").addEventListener("change", e => { attach(e.target.files); e.target.va
 document.addEventListener("dragover", e => { const a = $(".composer"); if (a) { e.preventDefault(); a.classList.add("over"); } });
 document.addEventListener("dragleave", () => $(".composer")?.classList.remove("over"));
 document.addEventListener("drop", e => { const a = $(".composer"); if (a) { e.preventDefault(); a.classList.remove("over"); attach(e.dataTransfer.files); } });
+document.addEventListener("dragover", e => { const z = e.target.closest?.("[data-bumper-drop]"); if (z) { e.preventDefault(); z.classList.add("over"); } });
+document.addEventListener("dragleave", e => e.target.closest?.("[data-bumper-drop]")?.classList.remove("over"));
+document.addEventListener("drop", e => {
+  const z = e.target.closest?.("[data-bumper-drop]"); if (!z) return;
+  e.preventDefault(); z.classList.remove("over"); uploadBumper(z.dataset.bumperDrop, e.dataTransfer.files[0]);
+});
 function syncCaptionStyle(toggle) {
   toggle?.closest("#addform, #cform, #clipdlg")?.querySelectorAll("[data-caption-style]").forEach(i => i.disabled = !toggle.checked);
 }
 document.addEventListener("change", async e => {
   const t = e.target;
+  if (t.id === "bump_intro" || t.id === "bump_outro") { const file = t.files[0]; t.value = ""; return uploadBumper(t.id.slice(5), file); }
+  if (t.dataset.bumperToggle) {
+    const slot = t.dataset.bumperToggle; t.disabled = true;
+    try {
+      await send(`/api/bumpers/${slot}`, {enabled: t.checked}, "PATCH");
+      toast(`${slot === "intro" ? "Intro" : "Outro"} ${t.checked ? "enabled" : "disabled"}.`, "ok");
+      if (S.view === "settings" && S.stab === "bumpers") await drawSettings();
+    } catch (er) { t.checked = !t.checked; t.disabled = false; toast(er.message, "bad"); }
+    return;
+  }
   if (t.id === "o_creator") {
     const toggle = $("#o_captions"), c = S.creators.find(c => c.id === t.value);
     if (toggle && !toggle.dataset.overridden) { toggle.checked = c?.captions !== false; syncCaptionStyle(toggle); }
@@ -6683,6 +6751,12 @@ document.addEventListener("click", async e => {
       await send(`/api/jobs/${D.jid}/clips/${D.cid}/render`, {template: v}); toast("Making it again in this style. Posts wait for the new version.", "ok"); await tick(); return drawClipDlg(true); }
     if (a === "settab") { e.preventDefault(); if (S.tplEdit?.dirty && !await ask("Leave without saving?", "Your changes to this style are lost.", "Leave", true)) return;
       S.tplEdit = null; S.stab = d.k; remember("settings", d.k); return drawSettings(); }
+    if (a === "bumperpick") return $(`#bump_${d.slot}`)?.click();
+    if (a === "bumperremove") {
+      const label = d.slot === "intro" ? "intro" : "outro";
+      if (!await ask(`Remove this ${label}?`, `New clips will not include it. Finished clips keep their current video.`, "Remove", true)) return;
+      await api(`/api/bumpers/${d.slot}`, {method: "DELETE"}); toast(`${d.slot === "intro" ? "Intro" : "Outro"} removed.`, "ok"); return drawSettings();
+    }
     if (a === "updseen") { try { localStorage.setItem("peakcut_updated_seen", S.status.updated?.version || ""); } catch {} return drawShell(); }
     if (a === "mkicon") {
       b.disabled = true;

@@ -40,5 +40,21 @@ with patch.object(brain, "ask_ai", side_effect=RuntimeError("The AI did not answ
     c = brain.describe(words, "GTA V #16", "Chan")
     check("a failed call still gives a clip, headed by what was said, not an error", (bool(c["hook"]), bool(c["title"])), (True, True))
 
+import numpy as np
+long_words = [{"w": f"word{i}", "s": float(i), "e": i + 0.8} for i in range(500)]
+calls = []
+
+
+def split_once(prompt, **kwargs):
+    calls.append(prompt)
+    if len(calls) == 1:
+        raise brain.OutputLimit("too much reasoning")
+    return [], "m", 1
+
+
+with patch.object(brain, "WINDOW_SEC", 600), patch.object(brain, "ask_ai", side_effect=split_once):
+    brain.find_clips(long_words, np.zeros(501), 500.0, max_clips=2)
+check("an output-limit window is retried as two smaller windows, not with lower reasoning", len(calls), 3)
+
 print("ALL PASSED" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

@@ -49,6 +49,20 @@ posting._post(r)
 check("a channel's own daily limit: waits for tomorrow, not failed", r["status"] == "scheduled" and r["tries"] == 0 and r["waited"] == 1
       and r["due_at"] > time.time() + 3600)
 
+sent = []
+accounts.youtube_upload = lambda acc, path, title, description, tags, privacy: sent.append(description) or ("v3", "https://youtu.be/v3")
+upload_clip = {"id": "c", "status": "done", "file": "c.mp4", "description": "Details"}
+posting.jobs.get = lambda jid: {"id": "j", "dir": tempfile.gettempdir(), "creator": None, "clips": [upload_clip]}
+d = post(id="d")
+posting._post(d)
+check("YouTube descriptions keep their text and #Shorts, with the force-view line last",
+      sent[-1] == "Details\n\n#Shorts\n\n" + posting.YT_FORCE_VIEW)
+upload_clip["description"] = "Details\n\n" + posting.YT_FORCE_VIEW
+d2 = post(id="d2")
+posting._post(d2)
+check("a force-view line already in the description is not added twice", sent[-1].count(posting.YT_FORCE_VIEW) == 1
+      and sent[-1] == "Details\n\n#Shorts\n\n" + posting.YT_FORCE_VIEW)
+
 # a posted video YouTube no longer has
 posting._posts[:] = [post(id="g", status="posted", remote_id="v1", posted_at=time.time() - 3600),
                      post(id="h", status="posted", remote_id="v2", posted_at=time.time() - 3600)]

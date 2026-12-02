@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from . import ai, config, games, usage, roman
+from . import ai, cliplog, config, games, usage, roman
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
 
@@ -243,6 +243,8 @@ def loud_zscore(db):
 
 
 TRIES = 3
+CLIP_OUTPUT_TOKENS = 32768
+MAX_WINDOW_SPLITS = 2
 RATE_WAIT = (20, 40)      # seconds to wait after "too many requests", when the service doesn't say how long
 BUSY_WAIT = (5, 10)       # and after the service says it is overloaded (HTTP 5xx)
 MAX_WAIT = 60             # never wait longer than this for one retry
@@ -279,32 +281,56 @@ def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, audio=None, tem
         raise RuntimeError("The AI service in use can't listen to audio.")
     names = ai.audio_models() if audio else ai.fix_models() if cheap else ai.models()
     thinking = ai.fix_thinking() if cheap else ""
+    selecting = purpose in ("Video: finding clips", "Video: clipping anyway")
+    reasoning = "high" if selecting else "low"
+    output_tokens = CLIP_OUTPUT_TOKENS if selecting else None
     last = None
     for model in names:
         for attempt in range(TRIES):
+            started = time.monotonic()
             try:
                 if audio:
                     out, sent, wrote = ai.hear(model, prompt, audio, schema or SCHEMA, timeout, temperature)
                 else:
                     out, sent, wrote = ai.call(model, prompt, schema or SCHEMA, timeout, temperature, images=images,
-                                               thinking=thinking)
+                                               thinking=thinking, reasoning_effort=reasoning, max_tokens=output_tokens)
             except ai.Unreadable as e:       # it answered (and the tokens count), but the answer can't be used
                 usage.record(e.sent, e.wrote, purpose)
                 last = e
+                cliplog.write(f"AI unreadable purpose={purpose!r} provider={ai.provider()} model={model} "
+                              f"attempt={attempt + 1}/{TRIES} seconds={time.monotonic() - started:.1f} "
+                              f"reasoning={reasoning} tokens={e.sent + e.wrote}: {_error_text(e)}")
+                if e.output_limit:
+                    break
                 continue
             except Exception as e:  # noqa: BLE001
                 last = e
                 wait = retry_wait(e, attempt, timeout)
+                cliplog.write(f"AI error purpose={purpose!r} provider={ai.provider()} model={model} "
+                              f"attempt={attempt + 1}/{TRIES} seconds={time.monotonic() - started:.1f} "
+                              f"reasoning={reasoning} retry_wait={wait}: {_error_text(e)}")
                 if wait is None or ("HTTP 5" in str(e) and model != names[-1]):
                     break                    # a busy model is not waited on when another one can answer straight away
                 time.sleep(wait)
                 continue
             usage.record(sent, wrote, purpose)
             ai.clear_problem()
+            cliplog.write(f"AI answer purpose={purpose!r} provider={ai.provider()} model={model} "
+                          f"attempt={attempt + 1}/{TRIES} seconds={time.monotonic() - started:.1f} "
+                          f"reasoning={reasoning} tokens={sent + wrote}")
             return out, model, sent + wrote
+    cliplog.write(f"AI failed purpose={purpose!r} provider={ai.provider()}: {_error_text(last)}")
     ai.note_problem(last)
     _provider_trouble(last)
-    raise RuntimeError(f"The AI did not answer. {ai.explain(last) or 'Check the AI page, then try again.'}")
+    message = f"The AI did not answer. {ai.explain(last) or 'Check the AI page, then try again.'}"
+    if getattr(last, "output_limit", False):
+        raise OutputLimit(message) from last
+    raise RuntimeError(message)
+
+
+def _error_text(e):
+    text = str(e or "Unknown AI error").replace(ai.key() or "\0", "<key>")
+    return " ".join(text.splitlines())[:1200]
 
 
 def _provider_trouble(e):
@@ -380,6 +406,10 @@ class NoAI(RuntimeError):
     """The AI can't be used, so no moments can be picked. PeakCut does not guess them from the sound."""
 
 
+class OutputLimit(RuntimeError):
+    """The model spent its whole answer on reasoning; a smaller transcript window may fit."""
+
+
 def require_ai():
     """Called before a video or a recording starts: there has to be a key, and if the AI failed lately it has to
     answer one tiny request now. Raises ValueError with what to do."""
@@ -422,11 +452,12 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
     t = 0.0
     windows = []
     while t < duration:
-        windows.append((t, min(duration, t + WINDOW_SEC)))
+        windows.append((t, min(duration, t + WINDOW_SEC), 0))
         t += WINDOW_SEC - OVERLAP_SEC
     per_window = max(2, min(8, int(np.ceil(max_clips * 1.5 / len(windows))) + 1))
     extra = _game_rules(game)
-    for a, b in windows:
+    while windows:
+        a, b, split = windows.pop(0)
         chunk = [l for l in lines if a <= l["s"] < b]
         if len(chunk) < 3:
             continue
@@ -441,6 +472,16 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
             tokens += spent
             out = out if isinstance(out, list) else [out] if isinstance(out, dict) else []
             found += [c for c in out if isinstance(c, dict) and a - 5 <= _num(c.get("start"), -1) < b]
+        except OutputLimit as e:
+            if split < MAX_WINDOW_SPLITS and b - a >= 240:
+                middle = (a + b) / 2
+                windows[0:0] = [(a, middle + OVERLAP_SEC / 2, split + 1),
+                                (middle - OVERLAP_SEC / 2, b, split + 1)]
+                cliplog.write(f"AI window {a:.0f}-{b:.0f}s used its output limit; retrying as two smaller windows")
+                log(f"AI window {a:.0f}-{b:.0f}s needed too much reasoning. Trying two smaller parts.")
+                continue
+            failed, why = failed + 1, str(e)
+            log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")
         except Exception as e:  # noqa: BLE001
             failed, why = failed + 1, str(e)
             log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")

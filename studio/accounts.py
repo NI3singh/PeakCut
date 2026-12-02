@@ -366,6 +366,15 @@ def _yt_token(acc) -> str:
     return acc["access_token"]
 
 
+def _yt_seconds(value: str) -> int:
+    """YouTube's ISO 8601 length (PT1H2M3S) as seconds; an unknown length is zero."""
+    match = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?", str(value or ""))
+    if not match:
+        return 0
+    days, hours, minutes, seconds = match.groups()
+    return int(int(days or 0) * 86400 + int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds or 0))
+
+
 def youtube_search(query: str, event: str = "") -> dict:
     """YouTube videos and live broadcasts found with the signed-in user's own YouTube connection."""
     q = " ".join(str(query or "").split())[:200]
@@ -379,8 +388,8 @@ def youtube_search(query: str, event: str = "") -> dict:
     params = {"part": "snippet", "q": q, "type": "video", "maxResults": 20, "safeSearch": "moderate"}
     if event:
         params["eventType"] = event
-    r = httpx.get("https://www.googleapis.com/youtube/v3/search", params=params,
-                  headers={"Authorization": f"Bearer {_yt_token(acc)}"}, timeout=30)
+    headers = {"Authorization": f"Bearer {_yt_token(acc)}"}
+    r = httpx.get("https://www.googleapis.com/youtube/v3/search", params=params, headers=headers, timeout=30)
     if r.status_code == 401:
         raise RuntimeError("Your YouTube sign-in was refused. Reconnect YouTube in Settings, Connected apps, then try again.")
     if r.status_code == 403:
@@ -392,13 +401,25 @@ def youtube_search(query: str, event: str = "") -> dict:
         if not re.fullmatch(r"[\w-]{11}", vid):
             continue
         sn = item.get("snippet") or {}
-        rows.append({"id": vid, "url": f"https://www.youtube.com/watch?v={vid}",
+        rows.append({"id": vid, "url": f"https://www.youtube.com/watch?v={vid}", "duration": 0,
                      "title": html.unescape(str(sn.get("title") or "YouTube video"))[:300],
                      "description": html.unescape(str(sn.get("description") or ""))[:1000],
                      "channel": html.unescape(str(sn.get("channelTitle") or "YouTube"))[:200],
                      "published": str(sn.get("publishedAt") or "")[:40],
                      "broadcast": sn.get("liveBroadcastContent") if sn.get("liveBroadcastContent") in ("live", "upcoming") else "none",
                      "thumb": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"})
+    if rows:
+        try:
+            details = httpx.get("https://www.googleapis.com/youtube/v3/videos",
+                                params={"part": "contentDetails", "id": ",".join(row["id"] for row in rows)},
+                                headers=headers, timeout=30)
+            for item in _check(details, "Reading YouTube video lengths").json().get("items", []):
+                for row in rows:
+                    if row["id"] == item.get("id"):
+                        row["duration"] = _yt_seconds((item.get("contentDetails") or {}).get("duration", ""))
+                        break
+        except (RuntimeError, httpx.HTTPError):
+            pass                         # search results are still useful if the extra length lookup is unavailable
     return {"items": rows}
 
 

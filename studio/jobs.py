@@ -12,7 +12,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import ai, brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, templates, transcribe, usage
+from . import ai, brain, bumpers, cliplog, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, templates, transcribe, usage
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -846,7 +846,9 @@ def render_one(job, clip, words):
                 extras = {**(extras or {}), "cam": box}
         need, got_h = int((job.get("options") or {}).get("quality") or 1080), int(job.get("height") or 0)
         clip["soft"] = bool(got_h and need > 1080 and got_h < need / 2)     # e.g. a 720p video with a zoomed-in cam
-        out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"], extras=extras)
+        with bumpers.rendering() as selected:
+            out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"],
+                                     extras={**(extras or {}), "bumpers": selected})
         clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
         post = {k: clip[k] for k in ("title", "description", "hashtags", "hook", "start", "end", "score")}
         (d / "clips" / f"{clip['id']}.json").write_text(json.dumps(post, indent=1), encoding="utf-8")
@@ -1430,10 +1432,14 @@ def _run_job(job):
                                          job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append,
                                          game=game, force=bool(o.get("force")), focus=o.get("focus", ""))
         except brain.NoAI as e:
+            cliplog.write(f"Clip selection failed in part {bi + 1}/{len(blocks)}: {e}")
             if not job["clips"]:
                 raise RuntimeError(f"No clips were made. {e}") from e
             notes.append("Part of the video was skipped because the AI stopped answering.")
             found, ai = [], {}
+        else:
+            cliplog.write(f"Clip selection finished in part {bi + 1}/{len(blocks)}: {len(found)} suggested, "
+                          f"{ai.get('tokens', 0)} AI tokens")
         tokens += ai.get("tokens", 0)
         model = ai.get("model") or model
         if ai.get("note"):
@@ -1525,9 +1531,12 @@ def _worker(quick_only=False):
                 _q.done(a)
             continue
         token = ctx._uid.set(job["user"])  # everything this job does runs as its owner
+        log_token = cliplog.bind(job["id"])
         try:
             if kind == "job":
+                cliplog.write(f"Video started: {job.get('title') or job['source'].get('name') or job['id']}")
                 _run_job(job)
+                cliplog.write(f"Video finished with status={job.get('status')} and {len(job.get('clips', []))} clips")
             else:
                 clip = next(c for c in job["clips"] if c["id"] == cid)
                 try:
@@ -1551,6 +1560,7 @@ def _worker(quick_only=False):
                     c.update(status="dropped", error=None)        # not made: gone, not shown as a failed clip
             _set(job, status="error", error=CANCELLED, stage="Cancelled", _final=True)
         except Exception as e:  # noqa: BLE001
+            cliplog.write(f"Video failed: {safe.friendly(e)}")
             (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
             if kind == "job":
                 for c in job["clips"]:
@@ -1559,6 +1569,7 @@ def _worker(quick_only=False):
                 _set(job, status="error", error=safe.friendly(e), stage="Stopped")
                 creators.log(job["creator"], f"Video failed: {safe.friendly(e)[:200]}")
         finally:
+            cliplog.reset(log_token)
             ctx._uid.reset(token)
             if kind == "job":
                 _q.done(a)

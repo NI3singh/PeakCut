@@ -310,9 +310,10 @@ class AIError(RuntimeError):
 
 class Unreadable(AIError):
     """The AI answered (and the service counts its tokens), but the answer can't be used: cut off, blocked, broken."""
-    def __init__(self, message, sent=0, wrote=0):
+    def __init__(self, message, sent=0, wrote=0, output_limit=False):
         super().__init__(message)
         self.sent, self.wrote = sent, wrote
+        self.output_limit = output_limit
 
 
 problem = {"text": "", "at": 0.0}       # why the AI last failed, for the dashboard; cleared when it answers again
@@ -326,6 +327,8 @@ def is_busy(e) -> bool:
 def explain(e, about: str = "") -> str:
     """What went wrong with an AI call, in words the owner can act on."""
     text, low = str(e), str(e).lower()
+    if isinstance(e, Unreadable):
+        return text
     who = ALIASES.get(about, about) if about else provider()      # the service being asked about
     service = PROVIDERS.get(who, ("The AI service",))[0]
     name = (models() or ["?"])[0]
@@ -455,7 +458,7 @@ def _parse(text):
 
 # ---------------------------------------------------------------- one call
 def call(model: str, prompt: str, schema: dict, timeout: float | None = None, temperature: float = 0.4,
-         images=None, thinking: str = ""):
+         images=None, thinking: str = "", reasoning_effort: str = "low", max_tokens: int | None = None):
     """Ask one model. Returns (the parsed JSON answer, tokens sent, tokens written back).
 
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
@@ -465,7 +468,10 @@ def call(model: str, prompt: str, schema: dict, timeout: float | None = None, te
     how = PROVIDERS[provider()][2]
     if how == "gemini":
         return _gemini(model, prompt, schema, timeout, temperature, images=images, thinking=thinking)
-    return {"openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout, temperature, images=images)
+    if how == "anthropic":
+        return _anthropic(model, prompt, schema, timeout, temperature, images=images)
+    return _openai(model, prompt, schema, timeout, temperature, images=images,
+                   reasoning_effort=reasoning_effort, max_tokens=max_tokens)
 
 
 # ---------------------------------------------------------------- Gemini only: hearing sound
@@ -687,15 +693,17 @@ def _from_events(text: str) -> dict:
     return {"choices": [{"message": message}], "usage": usage}
 
 
-def _openai(model, prompt, schema, timeout=None, temperature=0.4, images=None):
+def _openai(model, prompt, schema, timeout=None, temperature=0.4, images=None, reasoning_effort="low", max_tokens=None):
     headers = {"Authorization": f"Bearer {key()}"} if key() else {}
     content = _wrapped(prompt, schema)
     if images:
         content = [{"type": "text", "text": content}] + [
             {"type": "image_url", "image_url": {"url": f"data:{typ};base64," + base64.b64encode(raw).decode()}} for raw, typ in images]
     body = {"model": model, "messages": [{"role": "user", "content": content}], "stream": False}
-    # Most services accept these two extras; a few models refuse one of them, so they are dropped on a refusal.
-    extras = [{"temperature": temperature, "response_format": {"type": "json_object"}}, {"response_format": {"type": "json_object"}}, {}]
+    reasoning = {"reasoning_effort": reasoning_effort} if re.search(r"(?:^|/)glm[-\d]", model, re.I) else {}
+    output = {"max_tokens": max_tokens} if max_tokens else {}
+    extras = [{"temperature": temperature, "response_format": {"type": "json_object"}, **reasoning, **output},
+              {"response_format": {"type": "json_object"}, **reasoning, **output}, {}]
     r = None
     for extra in extras:
         r = httpx.post(f"{base_url()}/chat/completions", json={**body, **extra}, headers=headers, timeout=timeout or 180)
@@ -703,9 +711,23 @@ def _openai(model, prompt, schema, timeout=None, temperature=0.4, images=None):
             break
     if r.status_code != 200:
         _fail(r, model)
-    data = _openai_body(r)
-    u = data.get("usage") or {}
-    return _parse(data["choices"][0]["message"].get("content")), int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+    try:
+        data = _openai_body(r)
+        u = data.get("usage") or {}
+        sent, wrote = int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+        choice = data["choices"][0]
+        text = (choice.get("message") or {}).get("content")
+        if not text or not str(text).strip():
+            if choice.get("finish_reason") == "length":
+                raise Unreadable("The model used all its output tokens for reasoning and returned no JSON.",
+                                 sent, wrote, output_limit=True)
+            raise Unreadable("The model returned an empty answer. Try again or choose another model.", sent, wrote)
+        return _parse(text), sent, wrote
+    except Unreadable:
+        raise
+    except (KeyError, IndexError, TypeError, ValueError, AIError) as e:
+        raise Unreadable("The model's answer was not valid JSON. Try again or choose another model.",
+                         locals().get("sent", 0), locals().get("wrote", 0)) from e
 
 
 def _anthropic(model, prompt, schema, timeout=None, temperature=0.4, images=None):

@@ -82,6 +82,28 @@ check("anthropic: key and version headers", seen[0][2].get("x-api-key") == "test
 use("custom", "http://127.0.0.1:1234/v1")
 out, _s, _w = ai.call("model-a", "hello", brain.SCHEMA)
 check("custom: uses the address from settings", seen[0][0] == "http://127.0.0.1:1234/v1/chat/completions" and out == [CLIP])
+out, _s, _w = ai.call("zai-org/GLM-5.3-Flash", "hello", brain.SCHEMA)
+check("GLM reasoning is kept low so it leaves room for the JSON answer", seen[-1][1].get("reasoning_effort") == "low" and out == [CLIP])
+out, _s, _w = ai.call("zai-org/GLM-5.3-Flash", "hello", brain.SCHEMA, reasoning_effort="high", max_tokens=32768)
+check("clip selection can request high reasoning and a larger answer",
+      seen[-1][1].get("reasoning_effort") == "high" and seen[-1][1].get("max_tokens") == 32768 and out == [CLIP])
+
+
+def cut_off(url, json=None, headers=None, timeout=None, **_k):  # noqa: A002
+    return Reply(200, {"choices": [{"finish_reason": "length", "message": {"content": "", "reasoning_content": "thinking"}}],
+                       "usage": {"prompt_tokens": 100, "completion_tokens": 8192}})
+
+
+ai.httpx.post = cut_off
+try:
+    ai.call("model-a", "hello", brain.SCHEMA)
+except ai.Unreadable as e:
+    check("an answer exhausted by reasoning says what happened and keeps its token use",
+          "output tokens for reasoning" in str(e) and (e.sent, e.wrote) == (100, 8192) and e.output_limit)
+else:
+    check("an answer exhausted by reasoning is unreadable", False)
+finally:
+    ai.httpx.post = fake_post
 
 use("custom")
 check("custom without an address is not ready", not ai.ready())

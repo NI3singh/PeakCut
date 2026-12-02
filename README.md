@@ -19,6 +19,8 @@ creator's live stream and clip the highlights while the stream is still running.
 - **Workspaces per creator.** Channels, clip settings, posting rules and an activity log for each creator you clip.
 - **YouTube search.** Find videos, podcasts and live broadcasts without leaving PeakCut. Pick a result to put its
   link on Home, ready to clip; nothing plays automatically.
+- **Clip Assembly.** In **Settings → Clip Assembly**, add a private intro or outro video and enable either one
+  independently. New and re-made clips include them in their preview, downloads and posts; existing clips stay unchanged.
 - **Posting.** Connect YouTube, Instagram and TikTok in one click, then queue or auto-post finished clips, with
   spacing (see [DEPLOY.md](DEPLOY.md#connecting-youtube-instagram-and-tiktok) for the one-time setup).
 - **No sign-in on your own computer.** It opens straight into the dashboard. On a shared server, switch accounts on

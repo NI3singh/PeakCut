@@ -134,6 +134,12 @@ def _caption(clip, creator):
 
 
 _yt_pause = [0.0]          # YouTube posts wait until this time (the app's daily allowance from Google is used up)
+YT_FORCE_VIEW = "yt:force=view_Bracket{max}"
+
+
+def _youtube_caption(cap):
+    cap = "\n".join(line for line in cap.splitlines() if line.strip() != YT_FORCE_VIEW).rstrip()
+    return "\n\n".join(x for x in (cap, "#Shorts", YT_FORCE_VIEW) if x)
 
 
 def _pacific_midnight() -> float:
@@ -166,7 +172,7 @@ def _post(p):
         creator = creators.get(job["creator"]) or dict(creators.DEFAULTS, name="clips")
         title, cap = clip.get("title") or clip.get("hook") or "Clip", _caption(clip, creator)
         if acc["platform"] == "youtube":
-            rid, url = accounts.youtube_upload(acc, path, title, cap + "\n\n#Shorts", clip.get("hashtags", []), creator["privacy"])
+            rid, url = accounts.youtube_upload(acc, path, title, _youtube_caption(cap), clip.get("hashtags", []), creator["privacy"])
         elif acc["platform"] == "instagram":
             rid, url = accounts.instagram_upload(acc, path, f"{title}\n\n{cap}", job["id"])
         elif acc["platform"] == "tiktok":

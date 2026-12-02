@@ -6,7 +6,7 @@ import os, sys, tempfile
 os.environ["PEAKCUT_DATA"] = tempfile.mkdtemp(prefix="pc-retry-")
 sys.path.insert(0, ".")
 from unittest.mock import patch
-from studio import ai, brain, config
+from studio import ai, brain, cliplog, config
 fails = []
 def check(n, got, want=True):
     ok = want(got) if callable(want) else got == want
@@ -60,7 +60,7 @@ def fake_call(model, prompt, schema, timeout=None, *a, **k):
 
 with patch.object(config, "ai_ready", return_value=True), patch.object(ai, "models", return_value=["m1"]), \
         patch.object(ai, "call", side_effect=fake_call), patch.object(brain.time, "sleep", side_effect=sleeps.append):
-    out, model, used = brain.ask_ai("p")
+    out, model, used = brain.ask_ai("p", purpose="p")
 check("a limited key gets an answer on the third try", out, [{"hook": "h"}])
 check("it waited 20 then 40 seconds", sleeps, [20.0, 40.0])
 
@@ -77,8 +77,44 @@ def daily_then_ok(model, prompt, schema, timeout=None, *a, **k):
 
 with patch.object(config, "ai_ready", return_value=True), patch.object(ai, "models", return_value=["m1", "m2"]), \
         patch.object(ai, "call", side_effect=daily_then_ok), patch.object(brain.time, "sleep", side_effect=sleeps.append):
-    out, model, used = brain.ask_ai("p")
+    out, model, used = brain.ask_ai("p", purpose="p")
 check("a model out of its daily limit goes straight to the next one", (tried, model, sleeps), (["m1", "m2"], "m2", []))
+
+options = {}
+
+
+def selection_ok(model, prompt, schema, timeout=None, *a, **k):
+    options.update(k)
+    return [], 1, 1
+
+
+with patch.object(config, "ai_ready", return_value=True), patch.object(ai, "models", return_value=["m1"]), \
+        patch.object(ai, "call", side_effect=selection_ok):
+    brain.ask_ai("p", purpose="Video: finding clips")
+check("video clip selection uses high reasoning and a 32K output allowance",
+      (options.get("reasoning_effort"), options.get("max_tokens")), ("high", 32768))
+
+with patch.object(config, "ai_ready", return_value=True), patch.object(ai, "models", return_value=["m1"]), \
+        patch.object(ai, "call", side_effect=selection_ok):
+    brain.ask_ai("p", purpose="Clip: proofreading the captions")
+check("simple caption work stays on low reasoning with the service's output allowance",
+      (options.get("reasoning_effort"), options.get("max_tokens")), ("low", None))
+
+with patch.object(config, "ai_ready", return_value=True), patch.object(ai, "models", return_value=["m1"]), \
+        patch.object(ai, "call", side_effect=ai.Unreadable("too much reasoning", 10, 32768, output_limit=True)):
+    try:
+        brain.ask_ai("p", purpose="Video: finding clips")
+    except brain.OutputLimit:
+        check("an output-limit answer goes straight to window splitting", True)
+    else:
+        check("an output-limit answer goes straight to window splitting", False)
+
+token = cliplog.bind("test-job")
+cliplog.write("Clipping log check")
+cliplog.reset(token)
+log_text = (config.DATA_DIR / "logs" / "clipping.log").read_text(encoding="utf-8")
+check("clipping logs are saved with their job id", "job=test-job Clipping log check" in log_text)
+check("AI attempts are logged with their purpose and model", "purpose='p'" in log_text and "model=m2" in log_text)
 
 print("ALL PASSED" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

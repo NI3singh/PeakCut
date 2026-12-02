@@ -763,9 +763,37 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             fc += (f";[{n}:v]format=rgba,fade=t=in:st=0:d=0.16:alpha=1[e{i}];"
                    f"[{last}][e{i}]overlay={e['x']}:{e['y']}:shortest=1[ve{i}]")
             last, n = f"ve{i}", n + 1
+    segments = sorted(extras.get("bumpers") or [], key=lambda bumper: 0 if bumper["slot"] == "intro" else 1)
+    inputs = {}
+    for bumper in segments:
+        inputs[bumper["slot"]] = n
+        more += ["-i", str(bumper["path"])]
+        n += 1
+    if segments:
+        fc += (f";[{last}]fps={config.OUT_FPS},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[mainv];"
+               "[0:a:0]aresample=48000:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+               f"loudnorm=I=-14:TP=-1.5:LRA=11,apad=whole_dur={end - start:.3f},atrim=duration={end - start:.3f}[maina]")
+        streams = {"main": ("mainv", "maina")}
+        for bumper in segments:
+            slot, input_index, duration = bumper["slot"], inputs[bumper["slot"]], float(bumper["duration"])
+            video_label, audio_label = f"b_{slot}_v", f"b_{slot}_a"
+            fc += (f";[{input_index}:v:0]trim=duration={duration:.3f},setpts=PTS-STARTPTS,fps={config.OUT_FPS},"
+                   f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,"
+                   f"setsar=1,format=yuv420p,settb=AVTB[{video_label}]")
+            if bumper.get("audio"):
+                fc += (f";[{input_index}:a:0]atrim=duration={duration:.3f},asetpts=PTS-STARTPTS,aresample=48000,"
+                       f"aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11,"
+                       f"apad=whole_dur={duration:.3f},atrim=duration={duration:.3f}[{audio_label}]")
+            else:
+                fc += f";anullsrc=r=48000:cl=stereo,atrim=duration={duration:.3f}[{audio_label}]"
+            streams[slot] = (video_label, audio_label)
+        order = [section for section in ("intro", "main", "outro") if section == "main" or section in streams]
+        fc += ";" + "".join(f"[{streams[section][0]}][{streams[section][1]}]" for section in order) + f"concat=n={len(order)}:v=1:a=1[vout][aout]"
+        maps = ["-map", "[vout]", "-map", "[aout]"]
+    else:
+        maps = ["-map", f"[{last}]", "-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11"]
     base = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src), *more,
-            "-filter_complex", fc, "-map", f"[{last}]", "-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
-            "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
+            "-filter_complex", fc, *maps, "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
     for k, v in (meta or {}).items():
         if v:
             base += ["-metadata", f"{k}={v}"]
@@ -788,9 +816,10 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             _qsv_ok = False
     if not ok:
         raise RuntimeError(f"Render failed: {err}")
-    cover_t = min(1.2, (end - start) / 2)
+    cover_t = sum(float(bumper["duration"]) for bumper in segments if bumper["slot"] == "intro") + min(1.2, (end - start) / 2)
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{cover_t:.2f}", "-i", f"{name}.mp4", "-frames:v", "1",
          "-q:v", "3", f"{name}.jpg"], cwd=work)
     for ext in ("mp4", "jpg", "ass"):
         shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}"))
-    return {"file": f"{name}.mp4", "cover": f"{name}.jpg"}
+    return {"file": f"{name}.mp4", "cover": f"{name}.jpg",
+            "bumpers": [{"slot": bumper["slot"], "version": bumper["version"], "duration": bumper["duration"]} for bumper in segments]}

@@ -109,6 +109,9 @@ def get(url, params=None, headers=None, timeout=None):
         return R(200, {"items": [
             {"id": {"videoId": "abc123DEF45"}, "snippet": {"title": "GTA 6 &amp; Gameplay", "description": "A proper description", "channelTitle": "Rockstar &amp; Games", "publishedAt": "2026-11-20T12:00:00Z", "liveBroadcastContent": "none"}},
             {"id": {"videoId": "live123ABCD"}, "snippet": {"title": "Live podcast", "description": "Happening now", "channelTitle": "Podcast", "publishedAt": "2026-11-30T12:00:00Z", "liveBroadcastContent": "live"}}]})
+    if url.endswith("/youtube/v3/videos"):
+        return R(200, {"items": [{"id": "abc123DEF45", "contentDetails": {"duration": "PT2M3S"}},
+                                 {"id": "live123ABCD", "contentDetails": {"duration": "PT0S"}}]})
     if url == "https://graph.instagram.com/access_token":
         return R(200, {"access_token": "ig-long", "token_type": "bearer", "expires_in": 5183944})
     if url == "https://graph.instagram.com/me":
@@ -164,10 +167,16 @@ check("YouTube search returns proper video details", (r.status_code, found[0]["t
 check("a result has a usable link and thumbnail", (found[0]["url"], found[0]["thumb"]),
       ("https://www.youtube.com/watch?v=abc123DEF45", "https://i.ytimg.com/vi/abc123DEF45/hqdefault.jpg"))
 check("live broadcasts are included and marked", found[1]["broadcast"], "live")
+check("one batched lookup adds video lengths", (found[0]["duration"], found[1]["duration"]), (123, 0))
+check("the length lookup asks for all result ids together",
+      [(call[1], call[2]["id"]) for call in calls if call[1].endswith("/youtube/v3/videos")][-1],
+      ("https://www.googleapis.com/youtube/v3/videos", "abc123DEF45,live123ABCD"))
+check("ISO durations include hours and reject malformed text", (accounts._yt_seconds("PT1H2M3S"), accounts._yt_seconds("not-a-length")), (3723, 0))
 check("search uses the server's YouTube sign-in, never the browser", calls[-1][3]["Authorization"], "Bearer yt-access")
 check("search results contain no YouTube token", "yt-access" in r.text, False)
 r = b.get("/api/youtube/search", params={"q": "live podcast", "event": "live"})
-check("the Live filter asks YouTube for live broadcasts", calls[-1][2]["eventType"], "live")
+check("the Live filter asks YouTube for live broadcasts",
+      [call for call in calls if call[1].endswith("/youtube/v3/search")][-1][2]["eventType"], "live")
 check("an empty search is refused", b.get("/api/youtube/search").status_code, 400)
 check("someone without YouTube connected cannot search", a.get("/api/youtube/search", params={"q": "podcast"}).status_code, 400)
 r = b.get("/oauth/tiktok/callback", params={"code": "x", "state": "made-up"})

@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from . import admin as admins
 from . import campaigns, discover
 from . import account, load, shortcut, updates
-from . import (accounts, ai, alerts, auth, brain, config, creators, ctx, db, jobs, live, media, posting,
+from . import (accounts, ai, alerts, auth, brain, bumpers, config, creators, ctx, db, jobs, live, media, posting,
                profiles, render, safe, templates, transcribe, usage)
 
 from . import tools as _tools  # noqa: E402
@@ -133,13 +133,14 @@ class Gate:
             # Only the upload may be big. Everything else is a small form, and is cut off at 256 KB whatever its
             # headers claim, so nobody can fill the server's memory by posting junk (signed in or not).
             piece = method == "PUT" and path.startswith("/api/upload/")
+            bumper_upload = method == "POST" and re.fullmatch(r"/api/bumpers/(intro|outro)", path)
             cap = ((min(config.MAX_UPLOAD_MB, config.UPLOAD_PART_MB) if piece else config.MAX_UPLOAD_MB) + 8) * 1024 * 1024 \
-                if path == "/api/upload" or piece else 256 * 1024
+                if path == "/api/upload" or piece or bumper_upload else 256 * 1024
             if method == "POST" and path.endswith("/logo") and path.startswith(("/api/my-campaigns/", "/api/creators/")):
                 cap = 26 * 1024 * 1024          # a campaign's logo: a picture, a GIF or a short video (MAX_LOGO_MB)
             try:
                 if int(req.headers.get("content-length") or 0) > cap:
-                    return await deny(413, f"That file is too big. The limit is {config.MAX_UPLOAD_MB} MB." if path == "/api/upload"
+                    return await deny(413, f"That file is too big. The limit is {config.MAX_UPLOAD_MB} MB." if path == "/api/upload" or bumper_upload
                                       else "That logo is too big. The limit is 25 MB." if path.endswith("/logo") else "That request is too large.")
             except ValueError:
                 return await deny(400, "Bad request.")
@@ -2315,6 +2316,68 @@ def put_settings(body: dict = Body(...)):
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     return accounts.public_settings()
+
+
+@app.get("/api/bumpers")
+def get_bumpers():
+    return bumpers.public()
+
+
+@app.post("/api/bumpers/{slot}")
+def upload_bumper(slot: str, file: UploadFile = File(...)):
+    if slot not in bumpers.SLOTS:
+        raise HTTPException(404, "No such video section")
+    name, ext = _upload_name(file.filename)
+    if ext not in VIDEO_TYPES:
+        raise HTTPException(400, "Upload a video file (mp4, mov, mkv or webm).")
+    folder = config.TMP_DIR / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f"{os.urandom(12).hex()}{ext}"
+    limit, size = config.MAX_UPLOAD_MB * 1024 * 1024, 0
+    try:
+        with tmp.open("wb") as out:
+            while chunk := file.file.read(4 * 1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"That file is too big. The limit is {config.MAX_UPLOAD_MB} MB.")
+                out.write(chunk)
+        try:
+            result = bumpers.attach(slot, tmp, name)
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(400, str(e))
+    finally:
+        tmp.unlink(missing_ok=True)
+    ctx.bump()
+    return result
+
+
+@app.patch("/api/bumpers/{slot}")
+def toggle_bumper(slot: str, body: dict = Body(...)):
+    try:
+        result = bumpers.set_enabled(slot, bool(body.get("enabled")))
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e))
+    ctx.bump()
+    return result
+
+
+@app.delete("/api/bumpers/{slot}")
+def delete_bumper(slot: str):
+    try:
+        result = bumpers.remove(slot)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    ctx.bump()
+    return result
+
+
+@app.get("/api/bumpers/{slot}/media")
+def bumper_media(slot: str):
+    try:
+        path = bumpers.media_path(slot)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(404, str(e))
+    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/api/accounts")
