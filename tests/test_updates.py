@@ -1,6 +1,6 @@
 """The "new version" notice: the version here is read from .git, GitHub is asked what is newer (a stand-in here,
 so nothing leaves this machine), and only the owner is told."""
-import json, os, sys, tempfile
+import json, os, subprocess, sys, tempfile
 from pathlib import Path
 os.environ["PEAKCUT_DATA"] = tempfile.mkdtemp(prefix="pc-upd-")
 os.environ.update(PEAKCUT_UPDATE_CHECK="1", DATABASE_URL="", PEAKCUT_ACCOUNTS="0", PEAKCUT_PUBLIC_URL="http://127.0.0.1:8765", PEAKCUT_AI_KEY="", PEAKCUT_AI_MODELS="")
@@ -93,6 +93,17 @@ def boom(*a, **k):
 updates.httpx.get = boom
 check("offline for a moment: the notice stays, no error", updates.check(force=True), shown)
 
+updates.httpx.get = fake_get
+real_included = updates._included
+updates._included = lambda commit: commit == NEWER
+check("an upstream commit already merged into a fork is not offered again", updates.check(force=True), None)
+updates.current = lambda: "4" * 40
+got = updates.check(force=True)
+check("a merged update still asks for the restart it needs", (got["latest"], got["restart"]), ("4444444", True))
+updates.current = real_current
+updates._included = real_included
+shown = updates.check(force=True)
+
 # ---- only the owner is told
 updates.httpx.get = fake_get
 c = TestClient(server.app, base_url="http://127.0.0.1:8765")
@@ -101,6 +112,75 @@ check("the owner's dashboard gets the notice", (st["update"] or {}).get("behind"
 updates.ON = False
 check("PEAKCUT_UPDATE_CHECK=0: never asks, never tells", (updates.check(force=True), c.get("/api/status").json()["update"]), (None, None))
 
+# ---- installing into a fork: fetch where the check looked, keep fork changes, and leave conflicts untouched
+git_sandbox = Path(tempfile.mkdtemp(prefix="pc-update-git-"))
+upstream = git_sandbox / "upstream"
+fork = git_sandbox / "fork"
+upstream.mkdir()
+
+def run_git(folder, *args):
+    result = subprocess.run(["git", *args], cwd=folder, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(result.stderr or result.stdout)
+    return result.stdout.strip()
+
+run_git(upstream, "init", "-b", "main")
+run_git(upstream, "config", "user.name", "Update test")
+run_git(upstream, "config", "user.email", "update-test@localhost")
+(upstream / "base.txt").write_text("base\n")
+(upstream / "shared.txt").write_text("base\n")
+run_git(upstream, "add", ".")
+run_git(upstream, "commit", "-m", "Base")
+subprocess.run(["git", "clone", str(upstream), str(fork)], capture_output=True, check=True)
+run_git(fork, "config", "user.name", "Fork test")
+run_git(fork, "config", "user.email", "fork-test@localhost")
+(fork / "custom.txt").write_text("custom\n")
+run_git(fork, "add", "custom.txt")
+run_git(fork, "commit", "-m", "Custom fork change")
+custom = run_git(fork, "rev-parse", "HEAD")
+(upstream / "upstream.txt").write_text("upstream\n")
+run_git(upstream, "add", "upstream.txt")
+run_git(upstream, "commit", "-m", "New upstream change")
+
+real_running = updates.RUNNING
+real_repo_url = updates._repo_url
+real_starts_ok = updates._starts_ok
+try:
+    config.ROOT = fork
+    updates.RUNNING = custom
+    updates._repo_url = lambda: str(upstream)
+    updates._starts_ok = lambda: None
+    check("a new upstream version merges into a fork", updates._download(), True)
+    merged = run_git(fork, "rev-parse", "HEAD")
+    check("the merge keeps both the fork and upstream files",
+          ((fork / "custom.txt").read_text(), (fork / "upstream.txt").read_text()), ("custom\n", "upstream\n"))
+    updates.RUNNING = merged
+    check("an already merged upstream version is a no-op", updates._download(), False)
+
+    (fork / "shared.txt").write_text("fork\n")
+    run_git(fork, "add", "shared.txt")
+    run_git(fork, "commit", "-m", "Fork edits shared file")
+    before_conflict = run_git(fork, "rev-parse", "HEAD")
+    updates.RUNNING = before_conflict
+    (upstream / "shared.txt").write_text("upstream\n")
+    run_git(upstream, "add", "shared.txt")
+    run_git(upstream, "commit", "-m", "Upstream edits shared file")
+    try:
+        updates._download()
+        conflict_failed_cleanly = False
+    except RuntimeError:
+        conflict_failed_cleanly = True
+    check("a conflicting upstream version reports the conflict", conflict_failed_cleanly, True)
+    check("the conflict is aborted with the fork's work intact",
+          (run_git(fork, "rev-parse", "HEAD"), (fork / "shared.txt").read_text(), (fork / "MERGE_HEAD").exists()),
+          (before_conflict, "fork\n", False))
+finally:
+    config.ROOT = real_root
+    updates.RUNNING = real_running
+    updates._repo_url = real_repo_url
+    updates._starts_ok = real_starts_ok
+
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 import shutil; db.engine.dispose(); shutil.rmtree(os.environ["PEAKCUT_DATA"], ignore_errors=True); shutil.rmtree(fake, ignore_errors=True)
+shutil.rmtree(git_sandbox, ignore_errors=True)
 sys.exit(1 if fails else 0)

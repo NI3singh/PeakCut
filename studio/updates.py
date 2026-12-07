@@ -11,8 +11,9 @@ sent. The owner sees a notice in the dashboard within a minute or two, with no r
     PEAKCUT_UPDATE_CHECK=0  never look
 
 The owner can also update from the dashboard (**Update now**), or switch on **Update automatically** (off by default).
-Updating is `git pull`, then the requirements if they changed, then PeakCut starts itself again. It only happens while
-nothing is recording or making clips, and if the new version can't start, the old one is put back."""
+Updating fetches the same repository that was checked, merges it with any changes made in a fork, installs the
+requirements if they changed, then starts PeakCut again. It only happens while nothing is recording or making clips,
+and if the new version can't start, the old one is put back."""
 import json
 import os
 import re
@@ -78,6 +79,20 @@ def newest() -> str:
     return m.group(1).decode() if m else ""
 
 
+def _repo_url() -> str:
+    return f"https://github.com/{REPO}.git"
+
+
+def _included(commit: str) -> bool:
+    """Is this commit already part of the copy here? Unknown, not-yet-fetched commits are not."""
+    try:
+        r = subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=config.ROOT,
+                           capture_output=True, timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _what_changed(here: str):
     """(how many commits newer, their first lines, newest first), or None if GitHub's API will not say right now."""
     r = httpx.get(f"https://api.github.com/repos/{REPO}/compare/{here}...{BRANCH}", timeout=20,
@@ -110,6 +125,13 @@ def check(force: bool = False):
         if not top or top == here:
             _state.update(result=None, seen=top)
             return None
+        if top != on_disk and _included(top):
+            if on_disk == here:
+                _state.update(result=None, seen=top)
+                return None
+            _state["result"] = {"current": here[:7], "latest": on_disk[:7], "behind": 0, "notes": [],
+                                "url": f"https://github.com/{REPO}/commits/{BRANCH}", "restart": True}
+            return _state["result"]
         if top != _state["seen"] or _state["notes"] is None:      # a commit not seen before: ask what it brought, once
             _state["seen"] = top
             try:
@@ -243,7 +265,17 @@ def _download():
     """Fetch the new version and what it needs. Puts the old one back if anything fails. True when something changed."""
     old = _git("rev-parse", "HEAD", timeout=30)
     _inst["doing"] = "Downloading the new version"
-    _git("pull", "--ff-only", "--quiet")
+    _git("fetch", "--quiet", _repo_url(), BRANCH)
+    if not _included("FETCH_HEAD"):
+        try:
+            _git("-c", "user.name=PeakCut updater", "-c", "user.email=peakcut@localhost",
+                 "merge", "--no-edit", "--no-gpg-sign", "FETCH_HEAD")
+        except Exception:
+            try:
+                _git("merge", "--abort")
+            except Exception:  # noqa: BLE001 - keep the original, useful error
+                pass
+            raise
     new = _git("rev-parse", "HEAD", timeout=30)
     if new == old:
         return new != RUNNING                       # already downloaded earlier: only a restart is left
