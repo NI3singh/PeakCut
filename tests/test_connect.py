@@ -177,6 +177,29 @@ check("search results contain no YouTube token", "yt-access" in r.text, False)
 r = b.get("/api/youtube/search", params={"q": "live podcast", "event": "live"})
 check("the Live filter asks YouTube for live broadcasts",
       [call for call in calls if call[1].endswith("/youtube/v3/search")][-1][2]["eventType"], "live")
+with ctx.as_user(user.id):
+    yt = accounts.get(accs["youtube"]["id"])
+    old_expires = yt["expires"]
+    yt["expires"] = 0
+    accounts._put(yt)
+real_post = accounts.httpx.post
+def revoked_post(url, data=None, **kwargs):
+    if url == "https://oauth2.googleapis.com/token" and (data or {}).get("grant_type") == "refresh_token":
+        return R(400, {"error": "invalid_grant", "error_description": "Token has been expired or revoked."})
+    return real_post(url, data=data, **kwargs)
+accounts.httpx.post = revoked_post
+try:
+    r = b.get("/api/youtube/search", params={"q": "podcast"})
+    check("an expired YouTube sign-in asks for a reconnect", (r.status_code, r.json()["detail"]),
+          (502, "Your YouTube sign-in has expired or been revoked. Reconnect YouTube, then try again."))
+    check("the raw Google sign-in error stays off the page",
+          any(text in r.text for text in ("invalid_grant", "Token has been expired")), False)
+finally:
+    accounts.httpx.post = real_post
+    with ctx.as_user(user.id):
+        yt = accounts.get(accs["youtube"]["id"])
+        yt["expires"] = old_expires
+        accounts._put(yt)
 check("an empty search is refused", b.get("/api/youtube/search").status_code, 400)
 check("someone without YouTube connected cannot search", a.get("/api/youtube/search", params={"q": "podcast"}).status_code, 400)
 r = b.get("/oauth/tiktok/callback", params={"code": "x", "state": "made-up"})

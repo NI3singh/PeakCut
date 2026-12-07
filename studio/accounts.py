@@ -357,10 +357,15 @@ def _yt_token(acc) -> str:
     if acc.get("expires", 0) > time.time():
         return acc["access_token"]
     cid, secret = app_keys("google")
-    tok = _check(httpx.post("https://oauth2.googleapis.com/token", data={
-        "client_id": cid, "client_secret": secret,
-        "refresh_token": acc["refresh_token"], "grant_type": "refresh_token"}, timeout=30),
-        "Refreshing the YouTube sign-in").json()
+    try:
+        tok = _check(httpx.post("https://oauth2.googleapis.com/token", data={
+            "client_id": cid, "client_secret": secret,
+            "refresh_token": acc["refresh_token"], "grant_type": "refresh_token"}, timeout=30),
+            "Refreshing the YouTube sign-in").json()
+    except RuntimeError as e:
+        if "invalid_grant" in str(e):
+            raise RuntimeError("Your YouTube sign-in has expired or been revoked. Reconnect YouTube, then try again.") from e
+        raise
     acc.update(access_token=tok["access_token"], expires=time.time() + tok.get("expires_in", 3600) - 60)
     _put(acc)
     return acc["access_token"]

@@ -3630,7 +3630,7 @@ function youtubeResults() {
   const y = ytState();
   if (!S.accounts.some(a => a.platform === "youtube")) return `<div class="empty"><b>Connect YouTube to search</b><span class="yt-note">Your existing YouTube connection is used securely on the server. No videos play here.</span><button class="btn primary" style="margin-top:12px" data-act="go" data-v="settings" data-t="apps">${ic("plug")}Connect YouTube</button></div>`;
   if (y.loading) return `<div class="empty"><b>Searching YouTube…</b><span>Videos, podcasts and live broadcasts.</span></div>`;
-  if (y.err) return `<div class="empty"><b>Couldn't search YouTube</b><span class="yt-note">${esc(y.err)}</span></div>`;
+  if (y.err) return `<div class="empty"><b>Couldn't search YouTube</b><span class="yt-note">${esc(y.err)}</span>${/reconnect|expired|revoked/i.test(y.err) ? `<a class="btn primary" style="margin-top:12px" href="/oauth/youtube/start">${ic("plug")}Reconnect YouTube</a>` : ""}</div>`;
   if (!y.searched) return `<div class="empty"><b>Find your next video</b><span class="yt-note">Search YouTube without leaving PeakCut. Pick a result to put its link on Home; nothing plays automatically.</span></div>`;
   if (!y.rows.length) return `<div class="empty"><b>No videos found</b><span>Try a different title, channel or topic.</span></div>`;
   return `<div class="yt-list">${y.rows.map(r => {
