@@ -2327,6 +2327,8 @@ def put_settings(body: dict = Body(...)):
         accounts.save_settings(body)
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
+    if any(k in body for k in ("daily_auto", "daily_limit", "daily_end")):
+        threading.Thread(target=ctx.bind(posting.plan_daily), kwargs={"rebalance": True}, daemon=True).start()
     return accounts.public_settings()
 
 

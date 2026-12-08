@@ -6,7 +6,7 @@ from pathlib import Path
 
 import json
 
-from . import accounts, alerts, config, creators, ctx, jobs, live
+from . import accounts, alerts, auth, config, creators, ctx, jobs, live
 
 _lock = threading.RLock()
 _FILE = config.DATA_DIR / "posts.json"
@@ -76,7 +76,7 @@ def _when(at) -> float:
     return max(t, time.time())
 
 
-def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None) -> list:
+def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, auto_day="") -> list:
     c = creators.get(job["creator"]) or creators.DEFAULTS
     gap_min = c["post_gap_min"] if gap_min is None else gap_min    # a campaign's auto-post brings its own spacing
     at = None if now or at is None else _when(at)
@@ -90,11 +90,14 @@ def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None) 
                    and p["status"] in OPEN + ("posted",) for p in _mine()):
                 continue  # never post the same clip to the same account twice
             due = time.time() if now else at if at is not None else _next_slot(aid, gap_min)
+            clip_order = next((index for index, item in enumerate(job.get("clips", [])) if item.get("id") == clip["id"]), 0)
             p = {"id": secrets.token_hex(8), "user": ctx.uid(), "job": job["id"], "clip": clip["id"], "creator": job["creator"],
                  "account": aid, "account_name": acc["name"], "platform": acc["platform"], "status": "scheduled",
                  "due_at": due, "created": time.time(), "title": clip.get("title") or clip.get("hook") or "Clip",
+                 "clip_made": clip.get("made_at") or job.get("created") or 0, "job_created": job.get("created") or 0,
+                 "clip_order": clip_order,
                  "score": clip.get("score", 0), "tries": 0, "url": "", "remote_id": "", "error": None, "views": None,
-                 "now": bool(now)}     # "Post now" was pressed: it goes out even while posting is paused
+                 "now": bool(now), "auto_day": auto_day, "auto_hold": False}
             _posts.append(p)
             made.append(p)
         _save()
@@ -104,8 +107,10 @@ def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None) 
 
 
 def on_clip_ready(job, clip):
-    """Called once when a clip first finishes rendering. A clip made for a campaign with auto-post on goes by the
-    campaign's settings (from a video, an upload or a recording alike); otherwise by its streamer's auto-post."""
+    """Called once when a clip first finishes rendering. The daily plan, when on, replaces the older auto-post rules."""
+    if accounts.settings().get("daily_auto"):
+        plan_daily()
+        return
     e = creators.campaign(None, job.get("campaign")) if job.get("campaign") else None
     ap = (e or {}).get("autopost") or {}
     if e and e.get("ready", True) and ap.get("on") and ap.get("accounts"):
@@ -237,6 +242,8 @@ def _run():
                 with ctx.as_user(p["user"]):
                     if accounts.settings()["paused"] and not p.get("now"):
                         continue        # paused stops the queue; a clip you pressed "Post now" on still goes
+                    if p.get("auto_day") and not p.get("now") and not _auto_allowed(p):
+                        continue
                     with _lock:
                         if p["status"] != "scheduled":
                             continue
@@ -376,7 +383,7 @@ def retry(pid):
         p = next((p for p in _mine() if p["id"] == pid), None)
         if not p or p["status"] not in ("failed", "cancelled"):
             raise ValueError("Only failed or cancelled posts can be retried.")
-        p.update(status="scheduled", due_at=time.time(), tries=0, error=None)
+        p.update(status="scheduled", due_at=time.time(), tries=0, error=None, auto_day="", auto_hold=False)
         _save()
     _mirror(p)
 
@@ -388,7 +395,7 @@ def move(pid, at):
         p = next((p for p in _mine() if p["id"] == pid), None)
         if not p or p["status"] != "scheduled":
             raise ValueError("Only posts that are still waiting can be moved.")
-        p.update(due_at=t, waited=0)
+        p.update(due_at=t, waited=0, auto_day="", auto_hold=False)
         _save()
     _mirror(p)
     return _row(p, {})
@@ -443,9 +450,146 @@ def schedule(start, end) -> dict:
         if start <= t < end:
             rows.append(_row(p, names))
     rows.sort(key=lambda r: r["at"])
-    return {"posts": rows, "paused": accounts.settings()["paused"],
+    settings = accounts.settings()
+    return {"posts": rows, "paused": settings["paused"],
+            "daily": {k: settings[k] for k in ("daily_auto", "daily_limit", "daily_end")},
             "accounts": [{"id": a["id"], "platform": a["platform"], "name": a["name"]} for a in accounts.list_accounts()],
             "waiting": waiting()}
+
+
+# ---------------------------------------------------------------- the account-wide daily plan
+def _cutoff(now, end):
+    lt = time.localtime(now)
+    hour, minute = (int(x) for x in end.split(":"))
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hour, minute, 0, 0, 0, -1))
+
+
+def _auto_allowed(p):
+    settings = accounts.settings()
+    now = time.time()
+    return bool(settings.get("daily_auto")) and p.get("auto_day") == _day(now) and now < _cutoff(now, settings["daily_end"])
+
+
+def _event_time(p):
+    return p.get("uploaded_at") or p.get("posted_at") or p.get("due_at") or 0
+
+
+def _holding_time(now):
+    lt = time.localtime(now + 86400)
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 9, 0, 0, 0, 0, -1))
+
+
+def _daily_clips():
+    rows = []
+    for job in jobs.list_jobs():
+        for position, clip in enumerate(job.get("clips", [])):
+            if clip.get("status") == "done":
+                rows.append((job.get("created") or 0, job["id"], position, clip["id"], job, clip))
+    rows.sort(key=lambda row: (-row[0], row[1], row[2], row[3]))
+    return [(row[4], row[5]) for row in rows]
+
+
+def _daily_post_order(p):
+    position = p.get("clip_order")
+    if position is None:
+        job = jobs.get(p["job"])
+        position = next((index for index, clip in enumerate((job or {}).get("clips", [])) if clip["id"] == p["clip"]), 0)
+    return (-(p.get("job_created") or p.get("created") or 0), p.get("job") or "", position, p["id"])
+
+
+def plan_daily(rebalance=False, now=None) -> int:
+    """Fill today's queue for every connected account, newest video first and its clips in order. Only today's posts
+    are planned; startup re-spreads them, while an ordinary check leaves their times alone. Returns posts added."""
+    now = time.time() if now is None else now
+    settings = accounts.settings()
+    if not settings.get("daily_auto"):
+        return 0
+    today = _day(now)
+    cutoff = _cutoff(now, settings["daily_end"])
+    holding = _holding_time(now)
+    added = 0
+    with _lock:
+        clips = _daily_clips()
+        for acc in accounts.list_accounts():
+            account_added = 0
+            changed = False
+            mine = [p for p in _mine() if p.get("account") == acc["id"]]
+            managed = [p for p in mine if p.get("status") == "scheduled" and p.get("auto_day")]
+            fixed = [p for p in mine if p not in managed and p.get("status") in OPEN + ("posted",)
+                     and _day(_event_time(p)) == today]
+            if now + 30 >= cutoff:
+                for p in managed:
+                    p.update(due_at=holding, auto_day=_day(holding), auto_hold=True)
+                    _mirror(p)
+                if managed:
+                    _save()
+                continue
+
+            managed.sort(key=_daily_post_order)
+            slots = max(0, int(settings["daily_limit"]) - len(fixed))
+            selected, deferred = [], []
+            attempted = {(p.get("job"), p.get("clip")) for p in mine}
+            if rebalance:
+                waiting = {(p.get("job"), p.get("clip")): p for p in managed}
+                candidates = []
+                for job, clip in clips:
+                    key = (job["id"], clip["id"])
+                    existing = waiting.pop(key, None)
+                    if existing is not None or key not in attempted:
+                        candidates.append((job, clip, existing))
+                deferred.extend(waiting.values())
+                for job, clip, existing in candidates[:slots]:
+                    if existing is not None:
+                        selected.append(existing)
+                    else:
+                        made = enqueue(job, clip, [acc["id"]], at=now + 30, auto_day=today)
+                        selected.extend(made)
+                        account_added += len(made)
+                        added += len(made)
+                deferred.extend(existing for _job, _clip, existing in candidates[slots:] if existing is not None)
+            else:
+                selected, deferred = managed[:slots], managed[slots:]
+                for job, clip in clips:
+                    if len(selected) >= slots:
+                        break
+                    if (job["id"], clip["id"]) in attempted:
+                        continue
+                    made = enqueue(job, clip, [acc["id"]], at=now + 30, auto_day=today)
+                    selected.extend(made)
+                    account_added += len(made)
+                    added += len(made)
+            for p in deferred:
+                p.update(due_at=holding, auto_day=_day(holding), auto_hold=True)
+                _mirror(p)
+
+            spread = bool(rebalance or account_added or deferred or any(
+                p.get("auto_hold") or p.get("auto_day") != today or p.get("due_at", 0) >= cutoff for p in selected))
+            if spread and selected:
+                changed = True
+                selected.sort(key=_daily_post_order)
+                start = now + 30
+                for index, p in enumerate(selected):
+                    due = start + (cutoff - start) * index / len(selected)
+                    p.update(due_at=due, auto_day=today, auto_hold=False)
+                    _mirror(p)
+            if changed or deferred:
+                _save()
+    return added
+
+
+def plan_all(rebalance=False):
+    for uid in auth.user_ids():
+        try:
+            with ctx.as_user(uid):
+                plan_daily(rebalance=rebalance)
+        except Exception:  # noqa: BLE001 - one user's damaged folder must not stop everyone else's posts
+            continue
+
+
+def _daily_loop():
+    while True:
+        plan_all()
+        time.sleep(30)
 
 
 def overview() -> dict:
@@ -508,7 +652,9 @@ def start():
                 p.update(status="failed", error="The studio closed during this upload. Check the account, then retry.")
         _save()
     jobs.on_clip_ready.append(on_clip_ready)
+    plan_all(rebalance=True)
     threading.Thread(target=_run, daemon=True).start()
+    threading.Thread(target=_daily_loop, daemon=True).start()
     threading.Thread(target=_stats, daemon=True).start()
     threading.Thread(target=_processing, daemon=True).start()
     threading.Thread(target=alerts.digest_loop, args=(digest_text,), daemon=True).start()

@@ -81,6 +81,7 @@ def main() -> int:
                 ("live recording stops and empty stream URLs", ["tests/test_live.py"]),
                 ("deleting keeps what was not asked for; a stopped stream is skipped", ["tests/test_keep_on_delete.py"]),
                 ("content schedule: by day, moved, posted now, owner only", ["tests/test_schedule.py"]),
+                ("daily auto-post: newest videos, ten per account, startup to 5 pm", ["tests/test_daily_posting.py"]),
                 ("the clip allowance grows with the video's length", ["tests/test_clip_limit.py"]),
                 ("private intros and outros join the finished clip once", ["tests/test_bumpers.py"]),
                 ("a campaign posts its clips by itself: score, gap, no daily limit", ["tests/test_campaign_autopost.py"]),

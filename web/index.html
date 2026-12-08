@@ -1398,6 +1398,7 @@ dialog[open]{animation:fadein .16s ease}
 .sch-filters select:hover{border-color:#D4CAC3;color:var(--text)}
 .sch-seg{background:var(--muted)}.sch-seg button{flex-direction:row;padding:6px 14px}
 .sch-note{display:flex;align-items:center;gap:10px;background:var(--brand-soft);color:var(--brand-deep);border-radius:var(--r-sm);padding:10px 14px;font-size:13px;font-weight:500;margin-bottom:14px}
+.sch-daily{margin-bottom:14px}.sch-daily-controls{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.sch-daily-controls .sw{margin-right:auto;padding-bottom:10px}.sch-daily-controls .f{min-width:150px}.sch-daily-controls .f input{max-width:190px}
 .sch-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .sch-day{background:var(--muted);border-radius:var(--r);padding:8px;min-height:260px;display:flex;flex-direction:column;gap:8px;border:2px solid transparent;transition:border-color .15s ease,background-color .15s ease}
 .sch-day.today{background:var(--brand-soft)}
@@ -4932,6 +4933,14 @@ function schGroups(list) {
   const g = {}; list.forEach(p => (g[`${p.job}/${p.clip}/${Math.floor(p.at / 60)}`] ||= []).push(p));
   return Object.values(g).sort((a, b) => a[0].at - b[0].at);
 }
+function schDailyCard(d) {
+  const a = d.daily || {daily_auto: false, daily_limit: 10, daily_end: "17:00"};
+  return `<div class="card sch-daily"><div class="card-head"><div><h2>Daily auto-posting</h2><p class="sub">Newest videos first, with each video's clips in order, separately for every connected account.</p></div></div>
+    <div class="sch-daily-controls"><label class="sw"><input type="checkbox" id="daily_on"${a.daily_auto ? " checked" : ""}>Schedule automatically</label>
+      <label class="f">Clips per account each day<input type="number" id="daily_limit" min="1" max="100" step="1" value="${a.daily_limit}"></label>
+      <label class="f">Finish by<input type="time" id="daily_end" value="${esc(a.daily_end)}" required></label></div>
+    <p class="help" style="margin:8px 0 0">Times are spread from startup until the finishing time. New videos take the next available slots and lead the next day's batch when today is full. Failed or cancelled attempts are left alone.</p></div>`;
+}
 function drawSchedule() {
   const box = $("#sched"), s = schState(), d = s.data; if (!box || !d) return;
   const f = (t, o) => new Date(t).toLocaleDateString([], o), [g0, n] = schGrid(s.start), we = schAdd(g0, 6);
@@ -4948,8 +4957,9 @@ function drawSchedule() {
         ${cps.length ? sel("camp", "Campaign", [["", "All campaigns"], ["-", "No campaign"], ...[...new Map(cps.map(x => [x.e.key, x.e.name])).entries()]]) : ""}
         <button class="btn sm ${d.paused ? "primary" : ""}" data-act="schpause">${ic(d.paused ? "play" : "pause")}${d.paused ? "Resume" : "Pause"}</button></div></div>`;
   const note = d.paused ? `<div class="sch-note">${ic("pause")}<span>Posting is paused. Nothing goes out until you resume, except posts you send with Post now.</span></div>` : "";
+  const daily = schDailyCard(d);
   if (!accs.length && !(d.posts || []).length) {
-    return put(box, `<div class="sch-wrap">${tools}<div class="empty"><img src="/brand/favicon.svg" alt=""><b>Connect an account to start scheduling</b>Connect YouTube, Instagram or TikTok, then plan your clips here.
+    return put(box, `${daily}<div class="sch-wrap">${tools}<div class="empty"><img src="/brand/favicon.svg" alt=""><b>Connect an account to start scheduling</b>Connect YouTube, Instagram or TikTok, then plan your clips here.
       <button class="btn primary" style="margin-top:12px" data-act="go" data-v="settings" data-t="apps">${ic("plug")}Connect accounts</button></div></div>`);
   }
   const today = schKey(Date.now()), by = {};
@@ -4975,7 +4985,7 @@ function drawSchedule() {
         ${open ? `<button class="sch-addb" data-act="schadd" data-t="${x.t}">${ic("plus")}Schedule</button>` : ""}</div>`; }).join("")}</div>`;
   }
   const keep = window.scrollY;
-  put(box, `<div class="sch-wrap">${tools}${note}<div class="sch-main"><div class="sch-cal">${grid}</div></div></div>`);
+  put(box, `${daily}<div class="sch-wrap">${tools}${note}<div class="sch-main"><div class="sch-cal">${grid}</div></div></div>`);
   window.scrollTo(0, keep);
   clearTimeout(S.schFast);
   if ((d.posts || []).some(p => schStat(p)[0] === "run")) S.schFast = setTimeout(() => S.view === "schedule" && !document.hidden && !$("#schdlg").open && loadSchedule(), 3000);
@@ -6391,6 +6401,17 @@ function syncCaptionStyle(toggle) {
 }
 document.addEventListener("change", async e => {
   const t = e.target;
+  if (["daily_on", "daily_limit", "daily_end"].includes(t.id)) {
+    if (t.id === "daily_on" && t.checked && !await ask("Turn on daily auto-posting?", "PeakCut will schedule unposted clips to every connected account, newest videos first, up to the daily limit, without asking about each clip.", "Turn on")) {
+      t.checked = false; return;
+    }
+    t.disabled = true;
+    try {
+      await send("/api/settings", {daily_auto: $("#daily_on").checked, daily_limit: Number($("#daily_limit").value), daily_end: $("#daily_end").value}, "PUT");
+      toast($("#daily_on").checked ? "Daily auto-posting is on. Today's queue will fill by itself." : "Daily auto-posting is off. Existing automatic posts will wait.", "ok");
+    } catch (er) { toast(er.message, "bad"); }
+    return loadSchedule();
+  }
   if (t.id === "bump_intro" || t.id === "bump_outro") { const file = t.files[0]; t.value = ""; return uploadBumper(t.id.slice(5), file); }
   if (t.dataset.bumperToggle) {
     const slot = t.dataset.bumperToggle; t.disabled = true;

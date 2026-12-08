@@ -25,7 +25,8 @@ _states: dict = {}   # one-time values for the connect redirects: state -> (user
 
 SECRET_KEYS = ("discord_webhook", "telegram_token")
 SETTING_DEFAULTS = {"discord_webhook": "", "telegram_token": "", "telegram_chat": "", "paused": False,
-                    "digest_hour": 8, "last_digest": "", "tour_done": False, "os_seen": False, "rated": False}
+                    "digest_hour": 8, "last_digest": "", "tour_done": False, "os_seen": False, "rated": False,
+                    "daily_auto": False, "daily_limit": 10, "daily_end": "17:00"}
 
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 IG = "https://graph.instagram.com"
@@ -278,10 +279,14 @@ def save_settings(patch: dict) -> dict:
         for k, v in patch.items():
             if k not in SETTING_DEFAULTS:
                 continue
-            if k in ("paused", "tour_done", "os_seen", "rated"):
+            if k in ("paused", "tour_done", "os_seen", "rated", "daily_auto"):
                 v = bool(v)
-            elif k == "digest_hour":
-                v = max(0, min(23, int(v)))
+            elif k in ("digest_hour", "daily_limit"):
+                v = max(0 if k == "digest_hour" else 1, min(23 if k == "digest_hour" else 100, int(v)))
+            elif k == "daily_end":
+                v = str(v).strip()
+                if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", v):
+                    raise ValueError("Pick a valid time of day for automatic posting to finish.")
             else:
                 v = str(v).strip()[:300]
                 if k == "discord_webhook" and v and not v.startswith("https://discord.com/api/webhooks/"):
