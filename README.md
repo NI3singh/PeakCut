@@ -1,124 +1,164 @@
-# PeakCut
+# My Peakcut
 
-Turn long videos and live streams into captioned vertical clips, ready to post. Free and open source: run it on
-your own computer or server, with your own AI key.
+My Peakcut is a personal, self-hosted fork of **PeakCut**, adapted for a simple create-once-and-publish-automatically
+workflow. It turns long videos and live streams into captioned vertical clips, adds optional opening and ending
+videos, and can schedule finished clips to connected social accounts throughout the day.
 
-> **Want the full PeakCut, with nothing to install?** Use it at **[peakcut.live](https://peakcut.live)**. It runs in
-> your browser, the AI is included, live streams are recorded on PeakCut's servers, and new features arrive there
-> first. [Start a free trial →](https://peakcut.live)
+Paste a YouTube, Twitch or Kick link—or upload a video—and My Peakcut transcribes it, asks an AI to find strong
+moments, renders them in 9:16 with captions and a hook, and keeps them ready to preview, download or post.
 
-Paste a YouTube, Twitch or Kick link (or upload a file) and PeakCut finds the moments worth clipping, cuts them to
-9:16, adds word-by-word captions and a hook, and can post them to your connected accounts. It can also record a
-creator's live stream and clip the highlights while the stream is still running.
+## About this fork
 
-## This repository or peakcut.live
+The original open-source PeakCut was created by **[Haziq Qasmi](https://haziqqasmi.com)**. This repository builds
+on that work with personal features, defaults and workflow changes.
 
-This repository is the free, open-source PeakCut: you run it yourself and bring your own AI key. The web version at
-[peakcut.live](https://peakcut.live) is the same idea with much more done for you.
+- **Original project:** [haziqahmedqasmi/peakcut](https://github.com/haziqahmedqasmi/peakcut)
+- **This fork:** [NI3singh/PeakCut](https://github.com/NI3singh/PeakCut)
 
-| | Open source (this repository) | [peakcut.live](https://peakcut.live) |
-|---|---|---|
-| Price | Free | Free trial, then a monthly plan |
-| Setup | Python, ffmpeg and a terminal | None: sign in and paste a link |
-| AI | Your own key from an AI service | Included |
-| Live recording | Only while your computer is on | On PeakCut's servers: your computer can be off |
-| Posting to YouTube and TikTok | Make your own Google and TikTok developer apps first | Connect your account in one click |
-| YouTube links YouTube blocks | Download the video and upload it | Extra routes that get the video for you |
-| Newest features | Added here later, and not all of them | First, like the "follow the speaker" layout |
-| Updates | Update now in the dashboard | Always the latest version |
+The customizations below are specific to this fork. They are not necessarily part of the original project, and this
+fork is not an official or separately endorsed PeakCut release.
 
-Found PeakCut through GitHub and just want clips? [peakcut.live](https://peakcut.live) is the quickest way.
+## What I changed
 
-### The only official PeakCut websites
+### Automatic daily posting
 
-PeakCut is made by [Haziq Qasmi](https://haziqqasmi.com). The only official PeakCut websites are:
+The biggest addition is an account-wide daily planner on the **Schedule** page. Once enabled, newly finished clips
+are scheduled without having to choose a time for each one.
 
-- **[peakcut.live](https://peakcut.live)**, the main site
-- **[peakcut.haziqqasmi.com](https://peakcut.haziqqasmi.com)**, the older address, still in use
+- **A configurable daily allowance.** The default is **10 clips per connected account per day**, finishing by
+  **5:00 PM**. Both values can be changed in the dashboard.
+- **Only unposted clips are selected.** A clip that has already been attempted is not silently queued again.
+- **Newest videos come first.** Clips from the newest source video lead the queue, while clips within that video
+  retain their original order. A newer video takes available slots or leads the next batch when today is full.
+- **Every connected account is planned separately.** YouTube, Instagram and TikTok each receive their own schedule
+  when connected, rather than competing for one shared queue.
+- **Posts are spread through the day.** On startup, the remaining automatic posts are re-spread between then and the
+  finishing time. There is no bulk catch-up for time when the computer was off.
+- **New clips join automatically.** Finishing a render fills any remaining slots for the day; otherwise the clips
+  wait for a future day.
+- **Manual control stays intact.** Manual posts count toward the daily allowance. Manually moved posts leave the
+  automatic planner, and failed or cancelled attempts are left for manual review.
 
-Any other site, app or download using the PeakCut name is not ours. Don't sign in, pay or download anything there.
-Get the open-source version only from this repository: forks and copies linked elsewhere have not been checked by us.
+Daily auto-posting is optional. Its configurable allowance is separate from the platform's own upload quotas.
 
-## What it does
+### Built-in YouTube search
 
-- **Clips from any video.** Transcribes the audio, asks an AI which moments would hold a stranger's attention, and
-  renders each one with captions in one of three styles. The default allows up to 6 clips per hour of video, with
-  at least 6 allowed for shorter videos; only strong moments found by the AI are made.
-- **Live clipping.** Records a stream into a rolling buffer and clips as it happens, using loudness, chat activity
-  and the transcript.
-- **Workspaces per creator.** Channels, clip settings, posting rules and an activity log for each creator you clip.
-- **YouTube search.** Find videos, podcasts and live broadcasts without leaving PeakCut. Pick a result to put its
-  link on Home, ready to clip; nothing plays automatically.
-- **Clip Assembly.** In **Settings → Clip Assembly**, add a private intro or outro video and enable either one
-  independently. New and re-made clips include them in their preview, downloads and posts; existing clips stay unchanged.
-- **Posting.** Connect YouTube, Instagram and TikTok in one click, then queue or auto-post finished clips, with
-  spacing (see [DEPLOY.md](DEPLOY.md#connecting-youtube-instagram-and-tiktok) for the one-time setup).
-- **No sign-in on your own computer.** It opens straight into the dashboard. On a shared server, switch accounts on
-  (`PEAKCUT_ACCOUNTS=1`) for email or Google sign-in and an admin dashboard.
-- **Your own AI.** Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, a local model through Ollama, or anything that
-  speaks the OpenAI chat format. A working AI key is needed: without one, no clips are made.
+A dedicated **YouTube** section removes the need to open YouTube just to find and copy a link.
 
-### Buffered quality review (optional)
+- Search for videos, podcasts and live broadcasts using the configured YouTube integration.
+- See the correct title, description, duration and live status in a clean result list.
+- Thumbnails appear only while the pointer is over the thumbnail area; the layout and duration badge stay in place.
+- Select a result to send its URL to the **Home** page, ready to clip.
+- Nothing plays or starts downloading automatically.
 
-Off by default. Turn it on for a streamer under their settings, **How the AI decides**. Instead of reacting to
-jumps and phrases, PeakCut waits for a batch of 10 to 15 minutes, looks at frames and the transcript together, and
-makes at most one clip, only when two checks approve it. Many batches give no clip. It uses your own score,
-length and clips-per-hour settings. It needs an AI model that can look at pictures, and sends frames of the stream
-to your AI service, which usually costs more per check than words alone. The AI sees still frames, not video, so it
-can miss quick or quiet moments. A moment already clipped by hand is not clipped again.
+### Clip Assembly
+
+**Settings → Clip Assembly** provides private **Before the clip** and **After the clip** slots for intro and outro
+videos.
+
+- Upload MP4, MOV, MKV or WebM templates and enable either slot independently.
+- The final order is **intro → original clipped video → outro**.
+- Assembly happens as part of rendering, before the clip is shown as finished.
+- Previews, downloads, manual posts and automatic posts all use the same assembled video.
+- Changing a template affects new and re-made clips only; existing clips and their scheduled posts stay unchanged.
+
+### Clipping capacity and AI reliability
+
+- **No fixed six-clip outcome.** The clips-per-hour setting now scales with the source duration, with at least that
+  many clips allowed for shorter videos. The AI can still make fewer when it does not find enough strong moments.
+- **More room for careful selection.** Clip-selection requests use higher reasoning and larger output budgets where
+  the selected AI provider supports them.
+- **Better recovery from empty answers.** Retries and window splitting make long or reasoning-heavy AI responses
+  less likely to end a job with “The AI did not answer.”
+- **Job-linked diagnostics.** Rotating clipping logs record the failure stage, AI attempts and render progress without
+  storing prompts, transcripts or secret keys.
+
+### Posting behavior
+
+- Removed the previous **three-per-day** global, creator and campaign posting caps.
+- YouTube uploads use Shorts-oriented metadata and finish the description with:
+
+  ```text
+  yt:force=view_Bracket{max}
+  ```
+
+### Updates and interface
+
+- **Fork-aware dashboard updates.** **Update now** checks the original upstream repository, merges new upstream work
+  into this customized fork, installs changed requirements and restarts when it is safe. Local settings and videos
+  are preserved, and an update stops rather than hiding a merge conflict.
+- **Custom landing-page scenes.** Hand-drawn stick-figure animations illustrate the product's feature sections.
+- **A simpler personal workflow.** YouTube discovery, clip assembly, scheduling and diagnostics are integrated into
+  the existing dashboard instead of requiring separate tools.
+
+## Core PeakCut features
+
+These capabilities come from the original project and remain available here:
+
+- **Long-video clipping.** Local speech transcription, AI-selected moments, vertical layouts, word-by-word captions
+  and generated hooks and titles.
+- **Live clipping.** Record a Twitch or Kick stream into a rolling buffer and find highlights while it is running.
+- **Creator workspaces.** Keep channels, clip settings, posting rules and activity separate for each creator.
+- **Flexible AI providers.** Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, DeepSeek, Mistral, hosted open models,
+  LM Studio, Ollama and custom OpenAI-compatible endpoints.
+- **Local or multi-user use.** A private local dashboard needs no sign-in; optional accounts add email or Google
+  sign-in and an admin area for a shared server.
+- **Downloads and connected posting.** Keep clips locally or publish them to YouTube, Instagram and TikTok after the
+  one-time developer setup described in [DEPLOY.md](DEPLOY.md#connecting-youtube-instagram-and-tiktok).
 
 ## Quick start
 
-You need Python 3.10 or newer and `ffmpeg`. On Windows: `winget install Gyan.FFmpeg`. On a Mac: `brew install ffmpeg`.
-On Linux: `sudo apt install ffmpeg`. PeakCut finds it by itself and tells you in the dashboard if it is missing.
+### Requirements
 
-Put PeakCut in a short folder that stays put: `C:\peakcut` on Windows, `~/peakcut` on a Mac or Linux. Not inside a
-temporary folder or an AI assistant's workspace: those get cleaned up, and on Windows a folder that deep stops the
-speech model from loading (Windows can't open files whose full path is over 260 characters). If an AI assistant
-installs it for you, it should ask you where to put it first ([AGENTS.md](AGENTS.md) tells it to).
+- Python 3.10 or newer
+- `ffmpeg`
+- An AI provider and model for selecting moments and writing post text
 
-On Windows:
+Install `ffmpeg` with `winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS, or
+`sudo apt install ffmpeg` on Debian/Ubuntu.
 
-```bash
-git clone <this repository> C:\peakcut
-```
+Use a short, permanent folder such as `C:\peakcut` on Windows or `~/peakcut` on macOS/Linux. Avoid temporary or
+assistant workspaces: they may be cleaned up, and long Windows paths can prevent the speech library from loading.
 
 ```bash
-cd C:\peakcut
-```
-
-On a Mac or Linux:
-
-```bash
-git clone <this repository> ~/peakcut
-```
-
-```bash
-cd ~/peakcut
-```
-
-```bash
-pip install -r requirements.txt
-```
-
-Start the server:
-
-```bash
+git clone https://github.com/NI3singh/PeakCut.git peakcut
+cd peakcut
+python -m pip install -r requirements.txt
+cp .env.example .env
 python -m studio.server
 ```
 
-The first start downloads the speech model by itself (about 480 MB, once).
+On Windows, use `copy .env.example .env` instead of `cp`. Use `py` in place of `python` if that is how Python is
+installed on your machine.
 
-Open http://127.0.0.1:8765. There is no sign-in: it opens straight into the dashboard. Open the **AI** page (the AI card at the bottom of the sidebar), choose
-your AI service, paste your key and press **Save and test** (see [Choose your AI](#choose-your-ai)).
+The English speech model downloads automatically on first start (about 480 MB). To fetch it ahead of time:
 
-## Choose your AI
+```bash
+python -m studio.fetch_model
+```
 
-PeakCut needs a chat model that can return JSON. The easy way is in the dashboard: the **AI** page. Pick the
-service, paste your key, press **Find models** to choose from the service's own list, then **Save and test**. The
-key is kept in the data folder on your machine and is never shown again.
+Open **http://127.0.0.1:8765**. With accounts disabled, the dashboard opens directly without a sign-in screen.
 
-If you prefer a file (or run a server), the same three things can go in `.env`. What is saved in the dashboard wins:
+## First-time setup
+
+1. **Choose the AI.** Open **AI** in the sidebar, select a provider, find a model, enter its key and choose
+   **Save and test**. The key is stored in the local data folder and is not shown again.
+2. **Connect posting accounts.** Open **Settings → Connected apps** and follow the one-time setup in
+   [DEPLOY.md](DEPLOY.md#connecting-youtube-instagram-and-tiktok).
+3. **Add opening or ending videos.** Open **Settings → Clip Assembly**, upload the templates and enable the slots
+   you want.
+4. **Enable the daily planner.** Open **Schedule**, turn on **Schedule automatically**, then set the clips per
+   account and finishing time.
+5. **Create clips.** Paste a link on **Home**, upload a file, or choose a result from **YouTube**. Finished clips
+   enter the enabled posting plan automatically.
+
+The server must be running for rendering, recording and posting. If the computer is switched off, scheduled work
+waits. Start My Peakcut again the next morning and it builds that day's remaining schedule without rushing through
+missed posts all at once.
+
+## AI and speech settings
+
+The easiest AI setup is through the dashboard. Environment variables are also supported:
 
 ```ini
 PEAKCUT_AI_PROVIDER=gemini
@@ -126,147 +166,115 @@ PEAKCUT_AI_MODELS=gemini-2.5-flash
 PEAKCUT_AI_KEY=your-key-here
 ```
 
-| `PEAKCUT_AI_PROVIDER` | Service | Where to get a key |
-|---|---|---|
-| `gemini` | Google Gemini | https://aistudio.google.com/apikey |
-| `openai` | OpenAI | https://platform.openai.com/api-keys |
-| `xai` | Grok (xAI) | https://console.x.ai |
-| `groq` | Groq | https://console.groq.com/keys |
-| `openrouter` | OpenRouter (many models, one key) | https://openrouter.ai/keys |
-| `anthropic` | Claude | https://console.anthropic.com |
-| `deepseek` | DeepSeek | https://platform.deepseek.com/api_keys |
-| `mistral` | Mistral | https://console.mistral.ai/api-keys |
-| `together`, `fireworks`, `cerebras`, `nvidia` | Hosted open models | each service's own site |
-| `moonshot`, `qwen` | Kimi, Qwen | each service's own site |
-| `lmstudio` | A model on your own machine, no key | https://lmstudio.ai |
-| `ollama` | A model on your own machine, no key | https://ollama.com |
-| `custom` | Any OpenAI-compatible address: also set `PEAKCUT_AI_BASE_URL` | |
+`PEAKCUT_AI_MODELS` accepts several comma-separated model IDs as fallbacks. Dashboard settings take priority over
+`.env`. AI usage and token counts are available on the **AI usage** page.
 
-- `PEAKCUT_AI_MODELS` is the model id exactly as the service names it. Model names change often, so check the
-  service's current list. Several ids separated by commas are tried in order, which gives you a fallback.
-- A fast, inexpensive model is the right choice. A one-hour video is read in about four requests.
-- You pay the AI service directly for what you use. The **AI usage** page in the app shows how many requests and
-  tokens each video took.
-- Speech to text does not use the AI service. It runs on your own machine, so audio never leaves it.
-
-### Videos in Arabic
-
-PeakCut hears English by default. To clip videos in Arabic, add the Arabic speech model once in
-**Settings → Speech models** (about 107 MB), or choose **Arabic** under Options when adding a video and PeakCut
-offers to download it. Set a creator's language on their Setup page so their live recordings use it too.
-It understands Modern Standard Arabic and everyday dialects, and the AI turns English words said in between
-back into English. Captions on the clips are in English.
-
-## Settings
-
-Everything is set through environment variables, normally in a `.env` file next to this README.
-[`.env.example`](.env.example) lists every setting with a short explanation. The ones that matter first:
-
-| Setting | What it is for |
-|---|---|
-| `PEAKCUT_AI_PROVIDER`, `PEAKCUT_AI_MODELS`, `PEAKCUT_AI_KEY` | The AI that picks clips and writes titles (or set it in the dashboard) |
-| `PEAKCUT_ACCOUNTS` | `1` makes everyone sign in. Use it on any server other people can reach |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: Sign in with Google, and connecting YouTube |
-| `PEAKCUT_SMTP_*`, `PEAKCUT_MAIL_FROM` | Optional: confirmation and password emails |
-| `PEAKCUT_DATA` | Where videos, clips and the database are kept (default `./data`) |
-
-`.env`, the `secrets/` folder and all user data are ignored by git. Keep keys there, never in the code.
-
-## Admins
-
-This only matters with accounts switched on (`PEAKCUT_ACCOUNTS=1`); without them you are the owner and can do
-everything. An account is an admin only when the database says so. No email address is special in the code and no web request
-can change a role. Do it on the machine that runs PeakCut:
+Speech-to-text runs locally and does not use the selected chat provider. English is included; the Arabic speech
+model (about 107 MB) can be installed through **Settings → Speech models** or with:
 
 ```bash
-python -m studio.admin grant you@example.com
+python -m studio.fetch_model ar
 ```
 
-`revoke` and `list` work the same way. The admin dashboard is at `/admin` and answers "not found" to everyone else.
+## Configuration and data
 
-## How it is built
+Settings normally live in `.env`; [`.env.example`](.env.example) documents the available options.
 
-| Part | What it is |
+| Setting | Purpose |
 |---|---|
-| `studio/` | The server: FastAPI, the clip pipeline, live recording, accounts |
-| `studio/ai.py` | The only file that talks to an AI service. Add a provider here |
-| `web/` | The pages: landing, sign-in, the app, the admin dashboard (plain HTML, CSS and JavaScript, no build step) |
-| `tests/` | Tests that run against a throwaway copy of the app |
-| `deploy/`, `Dockerfile`, `docker-compose.yml` | One-server deployment with PostgreSQL and automatic HTTPS |
+| `PEAKCUT_AI_PROVIDER`, `PEAKCUT_AI_MODELS`, `PEAKCUT_AI_KEY` | AI provider, model fallbacks and key |
+| `PEAKCUT_ACCOUNTS` | Set to `1` before exposing the app to other users |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in, YouTube search and YouTube posting |
+| `PEAKCUT_DATA` | Optional location for videos, clips, settings and the database |
+| `PEAKCUT_UPDATE_CHECK` | Set to `0` to disable GitHub update checks |
+| `PEAKCUT_SMTP_*`, `PEAKCUT_MAIL_FROM` | Optional account confirmation and password emails |
 
-Video work is done with `ffmpeg` and `yt-dlp`. Speech is transcribed with `sherpa-onnx` and NVIDIA's Parakeet
-model (English) and FastConformer Arabic model, both released by NVIDIA under the Creative Commons Attribution 4.0
-licence (CC-BY-4.0). The Arabic model was converted for sherpa-onnx with `tools/export_arabic_model.py`.
-Data is kept per user: accounts in the database (SQLite on your own computer, PostgreSQL on a server), videos and
-clips in each user's own folder. [AGENTS.md](AGENTS.md) is a short map of the code for contributors and AI coding
-assistants.
+By default, everything is kept in `data/`: source videos, rendered clips, recordings, creator settings, connected
+account state and speech models. **Settings → Storage** shows the active folder and can move it to another drive.
 
-## Where your videos and clips are kept
-
-Everything PeakCut keeps is in one folder: videos, clips, recordings, creators, settings and the speech model. By
-default it is the `data` folder inside PeakCut. **Settings, Storage** shows the folder and how much room its drive
-has, opens it in one click, and lets you move it to another drive: choose the new folder, and PeakCut moves
-everything there the next time it starts. If the drive is nearly full, PeakCut says so and stops taking new videos
-until there is room. (`PEAKCUT_DATA` in `.env` still works and takes priority.)
+`.env`, `secrets/` and user data are ignored by git. Never commit API keys, OAuth tokens or personal videos.
 
 ## Updating
 
-With a git install, press **Update now** on the notice in the dashboard, or switch on **Settings, Updates, Update
-automatically** (off by default). It waits until nothing is recording or being made, and keeps the old version if the
-new one can't start. To do it by hand instead:
+For normal use, press **Update now** when the dashboard reports an upstream update, or enable automatic updates in
+**Settings → Updates**. The updater waits for active rendering and recording to finish and keeps the previous version
+if the updated app cannot start.
 
-PeakCut checks GitHub once a minute while it runs. When a newer version is out, the dashboard shows a notice
-within a minute or two (no restart needed), with what changed
-and how to update: ask your AI coding assistant to do it (the notice has a sentence to paste), or run
-`git pull && pip install -r requirements.txt` in the PeakCut folder and restart it (with Docker:
-`git pull && docker compose up -d --build`). Your `.env`, keys and clips are not touched. Only the two commit ids
-are sent to GitHub; set `PEAKCUT_UPDATE_CHECK=0` to turn the check off.
+To merge upstream changes manually:
 
-## Deploy
+```bash
+git fetch upstream
+git merge upstream/main
+python -m pip install -r requirements.txt
+python -m studio.server
+```
 
-[DEPLOY.md](DEPLOY.md) walks through a single server with Docker: the app, PostgreSQL, and Caddy for HTTPS.
+If the `upstream` remote is not configured yet, add it once:
+
+```bash
+git remote add upstream https://github.com/haziqahmedqasmi/peakcut.git
+```
+
+Resolve any reported merge conflicts before restarting. Updates do not intentionally replace `.env`, `storage.json`
+or the `data` folder.
+
+## Deployment
+
+For a private computer, `python -m studio.server` is enough. For a shared server, enable accounts and follow
+[DEPLOY.md](DEPLOY.md) for Docker, PostgreSQL and HTTPS:
 
 ```bash
 docker compose up -d --build
 ```
 
-## How it behaves under load
-
-- The page asks the server one small question every few seconds. When nothing has changed, the answer comes
-  straight from memory.
-- Each person's videos wait in their own line and the lines take turns, so one person cannot hold everyone up.
-- The server measures its own processor, memory and disk every second. Extra videos and recordings start only
-  while there is room, wait briefly when it is nearly full, and continue the moment it frees up.
-- There are no limits on upload size, video length, recordings, creators or storage unless you set them in
-  `.env`. Five videos can be sent at once. Request sizes are always capped, so junk can't fill the memory.
+Do not expose the no-sign-in local mode directly to the internet.
 
 ## Tests
+
+Run the test suite after changes to `studio/`:
 
 ```bash
 python tests/run.py
 ```
 
-This starts a copy of the app on a spare port with an empty temporary data folder, runs the permission, abuse and
-queue tests against it, then removes it. It needs no keys and never touches real data.
+It starts a throwaway copy on a spare port with an empty temporary data folder. No AI keys are needed, and real
+videos, clips and settings are not touched.
 
-## Security
+## Project map
 
-- With sign-in off, PeakCut listens on this computer only (`127.0.0.1`), refuses changes sent by other websites,
-  and only answers to its own address. Do not expose it to the internet that way: turn accounts on.
-- Passwords are stored only as salted scrypt hashes. Sessions are random tokens stored hashed; cookies are HTTP-only.
-- Every route works out who is asking from the session, never from the request, so users only reach their own data.
-- Only known video sites are fetched, and text from videos is treated as data when it is shown to the AI.
-- Found a problem? Please report it privately through the repository's security advisories instead of opening a
-  public issue.
+| Path | What it contains |
+|---|---|
+| `studio/server.py` | Web routes and request checks |
+| `studio/jobs.py` | Video pipeline and fair processing queue |
+| `studio/brain.py`, `studio/ai.py` | Clip prompts and AI provider communication |
+| `studio/posting.py` | Manual posting and the automatic daily planner |
+| `studio/bumpers.py` | Clip Assembly templates and switches |
+| `studio/render.py` | Cutting, layouts, captions and final rendering |
+| `studio/cliplog.py` | Rotating clipping and AI diagnostics |
+| `studio/updates.py` | Upstream update checks and safe installation |
+| `web/` | Plain HTML, CSS and JavaScript; no frontend build step |
+| `tests/` | Automated tests using temporary data |
 
-## Using it responsibly
+[AGENTS.md](AGENTS.md) contains additional contributor and AI-assistant guidance.
 
-Clip videos you made, or have permission to use. You are responsible for the rights to what you download, clip and
-post, and for following the terms of the sites you fetch from and post to.
+## Security and responsible use
 
-## Licence
+- Local mode listens on `127.0.0.1`; enable `PEAKCUT_ACCOUNTS=1` before other people can reach the server.
+- Passwords use salted scrypt hashes. Session tokens are stored hashed, and cookies are HTTP-only.
+- Routes derive the current user from the session, not from request data.
+- Video metadata and transcripts are treated as untrusted input when shown or sent to an AI.
+- Only clip content you own or have permission to use, and follow the terms of the sites you download from and post to.
 
-[MIT](LICENSE). Caption fonts in `studio/fonts/` (Anton, Archivo Black, Poppins) are under the SIL Open Font
-License; the licence texts are in the same folder.
+Report security problems privately through the repository's security advisories rather than in a public issue.
 
-The licence covers the code, not the PeakCut name or logo: see [TRADEMARKS.md](TRADEMARKS.md).
+## Licence and credits
+
+The code is available under the [MIT Licence](LICENSE), inherited from the original PeakCut project. My Peakcut
+retains the upstream copyright and licence notices.
+
+Caption fonts in `studio/fonts/`—Anton, Archivo Black and Poppins—use the SIL Open Font License; their licence files
+are included beside the fonts. Speech transcription uses NVIDIA's Parakeet and FastConformer models under
+CC-BY-4.0, through `sherpa-onnx`.
+
+The MIT licence covers the code, not the PeakCut name or logo. See [TRADEMARKS.md](TRADEMARKS.md) for the upstream
+trademark terms.
